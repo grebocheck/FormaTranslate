@@ -205,6 +205,24 @@ def test_missing_or_malformed_usage_is_unknown(usage):
     assert token_counts("responses", {"usage": usage}) is None
 
 
+def test_gemini_partial_or_inconsistent_usage_hides_the_balance():
+    config, ledger = settings(api_mode="gemini"), UsageLedger()
+    ledger.set_balance(config, "1")
+    ledger.set_tariff(config, ("3", "1.5", "12"))
+    prompt = {"promptTokenCount": 500, "totalTokenCount": 500}
+    ledger.record(config, {"usageMetadata": {**prompt, "candidatesTokenCount": 0}})
+    assert ledger.summary(config)["balance"]["remaining"] == 998_500_000
+    for counts in ({}, {"candidatesTokenCount": 0}, {"candidatesTokenCount": 500}):
+        ledger.record(config, {"usageMetadata": {**prompt, **counts, "totalTokenCount": 1500}})
+    summary = ledger.summary(config)
+    assert summary["today"]["requests"] == 4
+    assert summary["today"]["unknown"] == 3
+    assert summary["balance"]["remaining"] is None
+    assert token_counts("gemini", {"usageMetadata": {
+        **prompt, "candidatesTokenCount": 900, "thoughtsTokenCount": 100, "totalTokenCount": 1500,
+    }}) == (500, 0, 1000)
+
+
 def test_native_token_usage_and_zero_are_distinct_from_missing():
     assert token_counts("responses", {"usage": {"input_tokens": 0, "output_tokens": 0}}) == (
         0,

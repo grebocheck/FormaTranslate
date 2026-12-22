@@ -34,6 +34,13 @@ Popup {
         controller.refresh()
         if (!editTariff.checked) loadRates()
     }
+    function noEstimate(row) {
+        return !!row && row.requests > 0 && row.unknown === row.requests
+    }
+    function costLabel(row) {
+        if (!row) return "—"
+        return noEstimate(row) ? qsTr("Витрати невідомі") : row.costLabel
+    }
     function remember(drafts, context, draft) {
         if (!context) return drafts
         const next = Object.assign({}, drafts)
@@ -162,20 +169,21 @@ Popup {
                 Layout.fillWidth: true; columns: 2; columnSpacing: 20; rowSpacing: 8
                 Copy { text: qsTr("Сьогодні"); color: Theme.muted }
                 Copy { text: qsTr("Останні 30 днів"); color: Theme.muted }
-                Copy { objectName: "usageToday"; text: panel.stats.today ? panel.stats.today.costLabel : "—"; font.pixelSize: 25; font.weight: Font.DemiBold }
-                Copy { text: panel.stats.month ? panel.stats.month.costLabel : "—"; font.pixelSize: 25; font.weight: Font.DemiBold }
+                Copy { objectName: "usageToday"; text: panel.costLabel(panel.stats.today); font.pixelSize: 25; font.weight: Font.DemiBold }
+                Copy { text: panel.costLabel(panel.stats.month); font.pixelSize: 25; font.weight: Font.DemiBold }
                 Copy { text: qsTr("Запитів: %1").arg(panel.stats.today ? panel.stats.today.requests : 0) }
                 Copy { text: qsTr("Запитів: %1").arg(panel.stats.month ? panel.stats.month.requests : 0) }
             }
             Copy { text: qsTr("Токени за 30 днів · вхід / вихід: %1").arg(panel.stats.month ? panel.stats.month.tokensText : "—"); color: Theme.muted }
             Copy {
                 visible: !!panel.stats.month && panel.stats.month.unknown > 0
-                text: qsTr("Без оцінки вартості: %1 запитів. Їх не включено в суми вище: API не надав usage або тариф невідомий.").arg(panel.stats.month ? panel.stats.month.unknown : 0)
+                objectName: "usageUnknownRequests"
+                text: qsTr("Запити без оцінки вартості — %1. Немає даних про токени або тариф. Ці запити не включено в суму.").arg(panel.stats.month ? panel.stats.month.unknown : 0)
                 color: Theme.warning
             }
             Copy {
                 visible: !!panel.stats.month && panel.stats.month.uncertain > 0
-                text: qsTr("Неповні дані для %1 запитів: не збережено деталізацію кешу. Сума орієнтовна; точний залишок за нею визначити неможливо.").arg(panel.stats.month ? panel.stats.month.uncertain : 0)
+                text: qsTr("Запити без деталізації кешу — %1. Точний залишок невідомий.").arg(panel.stats.month ? panel.stats.month.uncertain : 0)
                 color: Theme.warning
             }
             Action { id: showModels; objectName: "usageModelsToggle"; checkable: true; text: qsTr("Деталі за моделями"); visible: !!panel.stats.models && panel.stats.models.length > 0 }
@@ -186,7 +194,7 @@ Popup {
                     delegate: ColumnLayout {
                         required property var modelData
                         Layout.fillWidth: true; spacing: 4
-                        Copy { text: modelData.model + " · " + modelData.costLabel; font.weight: Font.DemiBold }
+                        Copy { text: modelData.model + " · " + panel.costLabel(modelData); font.weight: Font.DemiBold }
                         Copy { text: qsTr("Запитів: %1 · токени вхід / вихід: %2").arg(modelData.requests).arg(modelData.tokensText); color: Theme.muted; font.pixelSize: 12 }
                         Copy { text: qsTr("Кеш · читання: %1 · запис: %2").arg(modelData.cached).arg(modelData.writeText); color: Theme.muted; font.pixelSize: 12 }
                     }
@@ -201,7 +209,7 @@ Popup {
                     delegate: ColumnLayout {
                         required property var modelData
                         Layout.fillWidth: true; spacing: 4
-                        Copy { objectName: "usageStageLabel_" + modelData.stage; text: panel.stageLabel(modelData.stage) + " · " + modelData.costLabel; font.weight: Font.DemiBold }
+                        Copy { objectName: "usageStageLabel_" + modelData.stage; text: panel.stageLabel(modelData.stage) + " · " + panel.costLabel(modelData); font.weight: Font.DemiBold }
                         Copy { text: qsTr("Запитів: %1 · токени вхід / вихід: %2").arg(modelData.requests).arg(modelData.tokensText); color: Theme.muted; font.pixelSize: 12 }
                         Copy { text: qsTr("Кеш · читання: %1 · запис: %2").arg(modelData.cached).arg(modelData.writeText); color: Theme.muted; font.pixelSize: 12 }
                         Copy {

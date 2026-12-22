@@ -403,3 +403,23 @@ def test_pending_commit_and_editor_drafts_follow_account_and_model_context(
     finally:
         release.set()
         pump(qapp, lambda: not usage.working)
+
+
+def test_unknown_cost_is_not_presented_as_zero(usage_window, qapp):
+    backend, window, warnings = usage_window
+    ledger = UsageLedger()
+    for _ in range(2):
+        ledger.record(backend._settings, {})
+    backend.usage.refresh()
+    pump(qapp, lambda: not backend.usage.working)
+    button = window.findChild(QQuickItem, "usageButton")
+    button.clicked.emit()
+    pump(qapp, lambda: not backend.usage.working)
+    assert button.property("text") == "Витрати невідомі"
+    assert window.findChild(QQuickItem, "usageToday").property("text") == "Витрати невідомі"
+    note = window.findChild(QQuickItem, "usageUnknownRequests")
+    assert note.property("text").startswith("Запити без оцінки вартості — 2.")
+    backend.setUiLanguage("en")
+    assert button.property("text") == "Cost unknown"
+    assert "— 2." in note.property("text")
+    assert not warnings

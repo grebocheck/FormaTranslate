@@ -125,12 +125,15 @@ def token_counts(mode: str, data: dict) -> tuple[int, int, int] | None:
     if mode == "gemini":
         incoming = _count(usage.get("promptTokenCount"))
         cached = _count(usage.get("cachedContentTokenCount", 0))
-        outgoing = _count(usage.get("candidatesTokenCount", 0))
+        outgoing = _count(usage.get("candidatesTokenCount"))
         thinking = _count(usage.get("thoughtsTokenCount", 0))
-        if outgoing is not None and thinking is not None:
-            outgoing += thinking
-        else:
-            outgoing = None
+        if incoming is None or outgoing is None or thinking is None:
+            return None
+        outgoing += thinking
+        # Unexplained tokens have no established price bucket. A reported
+        # total is a consistency check, never a substitute for output usage.
+        if "totalTokenCount" in usage and _count(usage["totalTokenCount"]) != incoming + outgoing:
+            return None
     elif mode == "anthropic":
         incoming = _count(usage.get("input_tokens"))
         cached = _count(usage.get("cache_read_input_tokens", 0))

@@ -1,0 +1,9 @@
+{
+  "Немає тексту для перекладу": "Žiadny text na preklad",
+  "Витрати невідомі": "Neznáme náklady",
+  "Запити без оцінки вартості — %1. Немає даних про токени або тариф. Ці запити не включено в суму.": "Požiadavky bez odhadu nákladov — %1. Chýba počet tokenov alebo sadzba. Tieto požiadavky nie sú zahrnuté v súčte.",
+  "Запити без деталізації кешу — %1. Точний залишок невідомий.": "Požiadavky bez údajov o vyrovnávacej pamäti — %1. Presný zostatok nie je známy.",
+  "Звіт завеликий для перевірки. Розділіть документ на менші файли та повторіть переклад.": "Správa je príliš veľká na kontrolu. Rozdeľte dokument na menšie súbory a preložte ho znova.",
+  "Запит завеликий. Скоротіть глосарій або інструкції чи розділіть документ на менші частини.": "Požiadavka je príliš veľká. Skráťte glosár alebo pokyny, prípadne rozdeľte dokument na menšie časti.",
+  "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Úpravy v koncepte — %1. Uložte kópiu a získate súbor s úpravami."
+}

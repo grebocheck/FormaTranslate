@@ -171,7 +171,10 @@ ApplicationWindow {
             }
             PageControls.Action {
                 objectName: "usageButton"
-                text: qsTr("Витрати") + " · " + (backend.usage.summary.today ? backend.usage.summary.today.costLabel : "—") + (backend.usage.summary.month && backend.usage.summary.month.unknown > 0 ? " *" : "")
+                text: usagePanel.noEstimate(backend.usage.summary.today)
+                      ? qsTr("Витрати невідомі")
+                      : qsTr("Витрати") + " · " + usagePanel.costLabel(backend.usage.summary.today)
+                        + (backend.usage.summary.month && backend.usage.summary.month.unknown > 0 ? " *" : "")
                 hint: qsTr("Витрати API та баланс")
                 subtle: true; implicitHeight: 36
                 onClicked: usagePanel.open()

@@ -1,0 +1,9 @@
+{
+  "Немає тексту для перекладу": "Nessun testo da tradurre",
+  "Витрати невідомі": "Costo sconosciuto",
+  "Запити без оцінки вартості — %1. Немає даних про токени або тариф. Ці запити не включено в суму.": "Richieste senza stima del costo — %1. Mancano il conteggio dei token o la tariffa. Queste richieste sono escluse dal totale.",
+  "Запити без деталізації кешу — %1. Точний залишок невідомий.": "Richieste senza dettagli sulla cache — %1. Il saldo esatto è sconosciuto.",
+  "Звіт завеликий для перевірки. Розділіть документ на менші файли та повторіть переклад.": "Il rapporto è troppo grande per la verifica. Dividi il documento in file più piccoli e ripeti la traduzione.",
+  "Запит завеликий. Скоротіть глосарій або інструкції чи розділіть документ на менші частини.": "La richiesta è troppo grande. Abbrevia il glossario o le istruzioni oppure dividi il documento in parti più piccole.",
+  "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Modifiche nella bozza — %1. Salva una copia per ottenere un file con le modifiche."
+}

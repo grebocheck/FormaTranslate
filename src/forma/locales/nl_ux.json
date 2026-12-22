@@ -1,0 +1,9 @@
+{
+  "Немає тексту для перекладу": "Geen tekst om te vertalen",
+  "Витрати невідомі": "Kosten onbekend",
+  "Запити без оцінки вартості — %1. Немає даних про токени або тариф. Ці запити не включено в суму.": "Verzoeken zonder kostenraming — %1. Het aantal tokens of het tarief ontbreekt. Deze verzoeken tellen niet mee voor het totaal.",
+  "Запити без деталізації кешу — %1. Точний залишок невідомий.": "Verzoeken zonder cachegegevens — %1. Het exacte saldo is onbekend.",
+  "Звіт завеликий для перевірки. Розділіть документ на менші файли та повторіть переклад.": "Het rapport is te groot om te controleren. Splits het document in kleinere bestanden en vertaal het opnieuw.",
+  "Запит завеликий. Скоротіть глосарій або інструкції чи розділіть документ на менші частини.": "Het verzoek is te groot. Kort de woordenlijst of instructies in of splits het document in kleinere delen.",
+  "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Wijzigingen in het concept — %1. Sla een kopie op voor een bestand met uw wijzigingen."
+}

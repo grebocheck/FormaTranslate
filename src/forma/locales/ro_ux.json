@@ -1,0 +1,9 @@
+{
+  "Немає тексту для перекладу": "Nu există text de tradus",
+  "Витрати невідомі": "Cost necunoscut",
+  "Запити без оцінки вартості — %1. Немає даних про токени або тариф. Ці запити не включено в суму.": "Cereri fără cost estimat — %1. Lipsesc date despre numărul de tokenuri sau tarif. Aceste cereri sunt excluse din total.",
+  "Запити без деталізації кешу — %1. Точний залишок невідомий.": "Cereri fără detalii despre cache — %1. Soldul exact este necunoscut.",
+  "Звіт завеликий для перевірки. Розділіть документ на менші файли та повторіть переклад.": "Raportul este prea mare pentru verificare. Împărțiți documentul în fișiere mai mici și reluați traducerea.",
+  "Запит завеликий. Скоротіть глосарій або інструкції чи розділіть документ на менші частини.": "Cererea este prea mare. Scurtați glosarul sau instrucțiunile ori împărțiți documentul în părți mai mici.",
+  "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Modificări în schiță — %1. Salvați o copie pentru a obține un fișier cu modificările."
+}

@@ -1,0 +1,9 @@
+{
+  "Немає тексту для перекладу": "No text to translate",
+  "Витрати невідомі": "Cost unknown",
+  "Запити без оцінки вартості — %1. Немає даних про токени або тариф. Ці запити не включено в суму.": "Requests without a cost estimate — %1. Token counts or prices are missing. These requests are excluded from the total.",
+  "Запити без деталізації кешу — %1. Точний залишок невідомий.": "Requests without a cache breakdown — %1. The exact balance is unknown.",
+  "Звіт завеликий для перевірки. Розділіть документ на менші файли та повторіть переклад.": "The report is too large to review. Split the document into smaller files and translate again.",
+  "Запит завеликий. Скоротіть глосарій або інструкції чи розділіть документ на менші частини.": "The request is too large. Shorten the glossary or instructions, or split the document into smaller parts.",
+  "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Draft edits — %1. Save a copy to get a file with your changes."
+}
