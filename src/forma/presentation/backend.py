@@ -323,7 +323,7 @@ class Backend(
         return {
             k: tr(v) if k in {"statusText", "error", "size", "workflowText"} and isinstance(v, str) else v
             for k, v in document.items()
-            if k not in {"segments", "result"}
+            if k not in {"segments", "result", "scopeNotes"}
         }
 
     @staticmethod

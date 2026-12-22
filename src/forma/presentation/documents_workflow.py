@@ -64,7 +64,8 @@ class DocumentWorkflow:
 
     def _workflow_details(self, document):
         if document.get("format") != "PDF":
-            return {}
+            notes = document.get("scopeNotes", ())
+            return {"scopeText": "\n".join(tr(note) for note in notes)} if notes else {}
         if document.get("status") == "loading":
             return {}
         if document.get("phase") == "waiting_ocr":
@@ -271,6 +272,13 @@ class DocumentWorkflow:
                             "segments": source.segments,
                             "count": len(source.segments),
                             "pdf": False,
+                            "scopeNotes": list(dict.fromkeys(
+                                issue.message for issue in getattr(source, "issues", ())
+                                if issue.code in {
+                                    "office_hidden_preserved", "xlsx_table_headers_preserved",
+                                    "xlsx_formula_inputs_preserved",
+                                }
+                            )),
                         },
                     )
             except Exception as exc:
@@ -565,20 +573,23 @@ class DocumentWorkflow:
             if kind == "inspected":
                 if doc["status"] != "loading":
                     return
+                empty = not payload["pdf"] and not payload["count"]
                 doc.update(
+                    scopeNotes=payload.get("scopeNotes", []),
                     segments=payload["segments"],
                     segmentCount=payload["count"],
-                    status="ready",
+                    status="empty" if empty else "ready",
                     pdfRoute=payload.get("pdfRoute", ""),
                     error="",
-                    statusText=(
+                    statusText="Немає тексту для перекладу" if empty else (
                         f"{payload['count']} стор. · готовий"
                         if payload["pdf"]
                         else f"{payload['count']} фрагментів · готовий"
                     ),
                 )
                 if (
-                    self._translation_active
+                    not empty
+                    and self._translation_active
                     and self._queue
                     and self._queue.allow_additions
                     and not self._control.cancelled.is_set()

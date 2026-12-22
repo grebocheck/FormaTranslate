@@ -147,6 +147,12 @@ ColumnLayout {
         }
         ColumnLayout {
             anchors.fill: parent; anchors.margins: 10; spacing: 8
+            PageControls.Caption {
+                objectName: "documentProtectionNote"
+                text: page.document.scopeText || ""
+                visible: !!text
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.warning
+            }
             RowLayout {
                 visible: (!!page.document.report && page.document.warningCount > 0) || !!page.document.diagnosticReport
                 Layout.fillWidth: true; spacing: 8
@@ -273,7 +279,7 @@ ColumnLayout {
                     BusyIndicator { visible: page.document.status === "loading"; running: visible; Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 28; Layout.preferredHeight: 28 }
                     PageControls.Caption {
                         Layout.fillWidth: true; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter
-                        text: !page.hasDocument ? qsTr("Додайте документи до сесії, щоб почати переклад.") : page.document.status === "loading" ? qsTr("Завантажуємо текст документа…") : page.isPdf ? qsTr("Перегляд PDF доступний у файлі оригіналу.") : qsTr("Попередній перегляд тексту недоступний.")
+                        text: !page.hasDocument ? qsTr("Додайте документи до сесії, щоб почати переклад.") : page.document.status === "loading" ? qsTr("Завантажуємо текст документа…") : page.document.status === "empty" ? page.document.statusText : page.isPdf ? qsTr("Перегляд PDF доступний у файлі оригіналу.") : qsTr("Попередній перегляд тексту недоступний.")
                     }
                     PageControls.Action {
                         objectName: "addSessionDocumentsButton"; text: qsTr("Додати файли"); iconName: "add"; primary: true
