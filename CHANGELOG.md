@@ -2,6 +2,16 @@
 
 Versions follow semantic versioning. Changes before 1.0 may evolve as document compatibility improves.
 
+## Unreleased
+
+- Keep document recovery scoped to the selected file. Pause quick translation during connection changes and run connection tests only after the requested save succeeds.
+- Preserve reviewed Word numbers and check serialized runs. Skip detected hidden Word, Excel and Markdown content. Keep structured Excel headers and identified formula inputs unchanged and explain exclusions in the document preview.
+- Save review edits in a worker, retain newer drafts on conflicts and restore text previews from matching reports. Verify legacy relative paths before requeueing and retain existing metadata on report reimport.
+- Store repeated report context once, enforce common review limits and publish scanned-document results together with OCR provenance. Reuse the input PDF inspection during routing.
+- Journal completed project-memory batches and limit serialized document requests, including glossary overhead. Treat incomplete Gemini usage as unknown.
+- Explain setup, ineligible documents, draft export and unknown costs in all twelve interface languages. Keep keyboard focus visible and label advanced settings for assistive technology.
+- Generate the packaged dependency source inventory version from the application version.
+
 ## 0.17.0 — 2026-11-17
 
 - Write redirected CLI output as UTF-8 so Unicode document paths, JSON, progress and errors remain usable on Windows consoles.

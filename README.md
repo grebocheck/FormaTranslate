@@ -100,6 +100,8 @@ The **Costs** button shows local spending estimates for today and the last 30 da
 
 Open the official OpenAI billing page for your actual credit balance, or enter a balance manually to track an explicitly labeled local estimate. A regular OpenAI API key cannot retrieve remaining credits through a documented public endpoint. [How accounting works and its limits](docs/COSTS.md).
 
+If no request in a period has a known price, the total reads **Cost unknown**. A partial total excludes unpriced requests. Missing billing data also prevents a reliable remaining-balance estimate.
+
 ## What it does
 
 | Format | Translation and preservation |
@@ -117,6 +119,10 @@ Open the official OpenAI billing page for your actual credit balance, or enter a
 | WebVTT (`.vtt`) | Translates supported caption text while retaining cue IDs, timings, settings and protected metadata. |
 | EPUB (`.epub`) | Translates supported book prose in spine order and human navigation labels while retaining the native package and protected resources. |
 | PDF | Translate chooses text-based PDF → BabelDOC or scan → editable OCR DOCX → Office translation. Windows and macOS include both engines; Linux/source installations use separate workers. |
+
+**Before translating a workbook**, check the preview for excluded content. Forma keeps Excel table headers and detected text-sensitive formula inputs in the original language. A dynamic reference can cause a whole sheet to be skipped. Recalculate the result and check totals, especially for indirect cross-sheet references, custom display formats and external data. The checks cover common references and cannot simulate a spreadsheet engine.
+
+**Before sharing a document**, inspect the original for sensitive material. New translations exclude detected hidden Word text, hidden Excel sheets, rows and columns, and supported hidden HTML in Markdown from translation requests and context. Excluded content remains in the output file. Visual concealment through unusual styles or application-specific rules may go undetected. Remove sensitive text at the source.
 
 ODT, ODS and ODP are translated directly as native OpenDocument packages; LibreOffice conversion is not part of translation. They share the document queue, glossary, editorial checks, reports, recovery and corrected-copy export. Project-memory reuse initially binds the complete source snapshot. Reference import and explicit preferred-wording approval remain DOCX features. ODT/ODP page previews use a private inactive copy in LibreOffice; active and embedded content can be omitted from that preview while the source and translated packages retain it. ODS currently uses paired text fragments without page previews.
 
@@ -156,6 +162,10 @@ With editorial review enabled for editable documents, Forma can make one bounded
 These checks help catch mistakes; they are not a score of linguistic accuracy. AI output still needs review for consequential documents. Longer translations can change pagination or overflow narrow cells and text boxes. Images embedded in documents are not translated automatically; translate individual images in Text & photos. Scan reconstruction can need OCR and table corrections before translation; it does not promise pixel-identical layout. PPTX speaker notes, master/layout text, SmartArt, chart labels and embedded-object contents are preserved without translation. Slide text expansion warnings are heuristic; review the slides in PowerPoint or LibreOffice. Encrypted/signed Office files and Strict OOXML are not supported. Word tracked changes are preserved: deleted revision text remains in its original language. See the [detailed guide](docs/GUIDE.uk.md) and [evaluation method](docs/BENCHMARK.md).
 
 Opening **Review** refreshes local checks without API calls or changes to the document or saved report. Original HTML reports retain the findings recorded when they were created.
+
+**Save edit** stores a local draft. **Export a copy** creates a new file and reports. The folder button next to the document modes opens the result directory. A restored text preview requires matching local originals, outputs and reports. If a legacy CLI report has an ambiguous original, add the intended file explicitly.
+
+New JSON reports can store repeated segment context once. Forma checks the final report before publishing the file set. The reader limit remains 64 MiB. If a document exceeds it, split the input into smaller files. The final size depends on translated text, so this error can occur after provider work.
 
 ## Privacy and storage
 
