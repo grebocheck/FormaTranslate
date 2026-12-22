@@ -333,7 +333,7 @@ ColumnLayout {
                     }
                     PageControls.Divider { Layout.topMargin: 4; Layout.bottomMargin: 4 }
                     PageControls.Caption { text: qsTr("Тематика") }
-                    PageControls.Select { id: domain; objectName: "documentDomainSelector"; model: shell.domainValues; optionLabels: shell.domainLabels; Layout.fillWidth: true; enabled: !backend.busy; onActivated: page.saveWorkspaceOptions() }
+                    PageControls.Select { id: domain; Accessible.name: qsTr("Тематика"); objectName: "documentDomainSelector"; model: shell.domainValues; optionLabels: shell.domainLabels; Layout.fillWidth: true; enabled: !backend.busy; onActivated: page.saveWorkspaceOptions() }
                     PageControls.Toggle { id: review; objectName: "reviewEnabled"; text: qsTr("Редакторська перевірка"); checked: true; enabled: !backend.busy; onToggled: page.saveWorkspaceOptions() }
                     PageControls.Toggle { id: autoGlossary; objectName: "autoGlossaryEnabled"; text: qsTr("Автоматично добирати терміни для документа"); checked: true; enabled: !backend.busy && !backend.memoryProject.id; onToggled: page.saveWorkspaceOptions() }
                     PageControls.Caption { text: backend.memoryProject.id ? qsTr("У проєкті діє ваш спільний список термінів. Порожній список також дозволений.") : qsTr("Автоматичний добір виконує додатковий API-запит під час перекладу. Ваші власні терміни мають пріоритет."); Layout.fillWidth: true; wrapMode: Text.WordWrap; font.pixelSize: 11 }

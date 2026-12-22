@@ -154,3 +154,49 @@ def test_anthropic_preset_saves_native_mode_and_reloads_without_exposing_key(
     assert window.findChild(QQuickItem, "apiModeSelector").property("currentText") == "anthropic"
     assert key.property("text") == ""
     assert not warnings, "\n".join(warnings)
+
+
+def test_keyboard_focus_stays_in_view_and_fields_have_localized_names(settings_window):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QAccessible
+
+    backend, window, warnings = settings_window
+    for section in ("connectionOptionsOpen", "performanceOptionsOpen", "pdfOptionsOpen"):
+        window.setProperty(section, True)
+    window.requestActivate()
+    QTest.qWait(30)
+    fields = [
+        "apiModeSelector", "responseFormatSelector", "reasoningSelect", "timeoutField",
+        "maxTokensField", "parallelDocumentsField", "parallelRequestsField",
+        "requestsPerMinuteField", "babeldocPathField", "abbyyPathField",
+        "scanConverterPathField", "documentDomainSelector",
+    ]
+
+    def names():
+        return [
+            QAccessible.queryAccessibleInterface(window.findChild(QQuickItem, name))
+            .text(QAccessible.Text.Name)
+            for name in fields
+        ]
+
+    backend.setUiLanguage("uk")
+    labels = names()
+    backend.setUiLanguage("de")
+    assert all(a and b and a != b for a, b in zip(labels, names(), strict=True))
+    viewport = window.findChild(QQuickItem, "settingsScroll")
+    window.findChild(QQuickItem, "providerPresetSelector").forceActiveFocus()
+    seen = set()
+    for key, last in ((Qt.Key_Tab, "testConnectionButton"), (Qt.Key_Backtab, "providerPresetSelector")):
+        for _ in range(60):
+            QTest.keyClick(window, key)
+            QTest.qWait(5)
+            field = window.activeFocusItem()
+            seen.add(field.objectName())
+            if field.objectName() == last:
+                break
+            top = field.mapToItem(viewport, QPointF()).y()
+            assert -1 <= top <= viewport.height() - field.height() + 1, (field, top)
+        else:
+            pytest.fail(f"Tab navigation did not reach {last}")
+    assert {"apiModeSelector", "parallelRequestsField", "babeldocPathField"} <= seen
+    assert not warnings

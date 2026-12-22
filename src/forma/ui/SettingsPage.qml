@@ -91,8 +91,8 @@ ColumnLayout {
                         PageControls.ModelPicker { id: reviewModel; objectName: "reviewModelField"; Layout.fillWidth: true; placeholderText: qsTr("Порожньо — та сама модель"); enabled: !backend.busy; Accessible.name: qsTr("Окрема модель редактора") }
                         RowLayout {
                             Layout.fillWidth: true; spacing: 16
-                            ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; PageControls.Caption { text: qsTr("Протокол API") } PageControls.Select { id: apiMode; objectName: "apiModeSelector"; model: ["chat", "responses", "gemini", "anthropic"]; Layout.fillWidth: true; enabled: !backend.busy; onActivated: { page.providerPresetId = "custom"; backend.clearModels(); if (page.nativeProvider) reasoning.currentIndex = 0 } } }
-                            ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; PageControls.Caption { text: qsTr("Формат відповіді") } PageControls.Select { id: responseFormat; model: ["auto", "strict", "json", "plain"]; Layout.fillWidth: true; enabled: !backend.busy } }
+                            ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; PageControls.Caption { text: qsTr("Протокол API") } PageControls.Select { id: apiMode; Accessible.name: qsTr("Протокол API"); objectName: "apiModeSelector"; model: ["chat", "responses", "gemini", "anthropic"]; Layout.fillWidth: true; enabled: !backend.busy; onActivated: { page.providerPresetId = "custom"; backend.clearModels(); if (page.nativeProvider) reasoning.currentIndex = 0 } } }
+                            ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; PageControls.Caption { text: qsTr("Формат відповіді") } PageControls.Select { id: responseFormat; objectName: "responseFormatSelector"; Accessible.name: qsTr("Формат відповіді"); model: ["auto", "strict", "json", "plain"]; Layout.fillWidth: true; enabled: !backend.busy } }
                         }
 
                     }
@@ -148,18 +148,18 @@ ColumnLayout {
                         visible: page.performanceOptionsOpen; Layout.fillWidth: true; spacing: 12
                         RowLayout {
                             Layout.fillWidth: true; spacing: 16
-                            ColumnLayout { visible: !page.nativeProvider; Layout.fillWidth: true; Layout.preferredWidth: 1; PageControls.Caption { text: qsTr("Рівень міркування") } PageControls.Select { id: reasoning; objectName: "reasoningSelect"; model: shell.reasoningCodes; optionLabels: shell.reasoningLabels; Layout.fillWidth: true; enabled: !backend.busy } }
-                            ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; PageControls.Caption { text: qsTr("Очікування відповіді, с") } PageControls.Field { id: timeoutField; Layout.fillWidth: true; inputMethodHints: Qt.ImhDigitsOnly; enabled: !backend.busy } }
-                            ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; PageControls.Caption { text: qsTr("Ліміт вихідних токенів") } PageControls.Field { id: maxTokens; Layout.fillWidth: true; inputMethodHints: Qt.ImhDigitsOnly; enabled: !backend.busy } }
+                            ColumnLayout { visible: !page.nativeProvider; Layout.fillWidth: true; Layout.preferredWidth: 1; PageControls.Caption { text: qsTr("Рівень міркування") } PageControls.Select { id: reasoning; Accessible.name: qsTr("Рівень міркування"); objectName: "reasoningSelect"; model: shell.reasoningCodes; optionLabels: shell.reasoningLabels; Layout.fillWidth: true; enabled: !backend.busy } }
+                            ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; PageControls.Caption { text: qsTr("Очікування відповіді, с") } PageControls.Field { id: timeoutField; objectName: "timeoutField"; Accessible.name: qsTr("Очікування відповіді, с"); Layout.fillWidth: true; inputMethodHints: Qt.ImhDigitsOnly; enabled: !backend.busy } }
+                            ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; PageControls.Caption { text: qsTr("Ліміт вихідних токенів") } PageControls.Field { id: maxTokens; objectName: "maxTokensField"; Accessible.name: qsTr("Ліміт вихідних токенів"); Layout.fillWidth: true; inputMethodHints: Qt.ImhDigitsOnly; enabled: !backend.busy } }
                         }
                         PageControls.Caption { text: qsTr("0 — автоматично. Підтримка цих параметрів залежить від моделі."); wrapMode: Text.WordWrap; Layout.fillWidth: true }
                         RowLayout {
                             Layout.fillWidth: true; spacing: 16
-                            ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; PageControls.Caption { text: qsTr("Документів одночасно, 1–4") } PageControls.Field { id: parallelDocuments; objectName: "parallelDocumentsField"; Layout.fillWidth: true; inputMethodHints: Qt.ImhDigitsOnly; validator: IntValidator { bottom: 1; top: 4 } enabled: !backend.busy } }
-                            ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; PageControls.Caption { text: qsTr("Запитів до API загалом, 1–16") } PageControls.Field { id: parallelRequests; objectName: "parallelRequestsField"; Layout.fillWidth: true; inputMethodHints: Qt.ImhDigitsOnly; validator: IntValidator { bottom: 1; top: 16 } enabled: !backend.busy } }
+                            ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; PageControls.Caption { text: qsTr("Документів одночасно, 1–4") } PageControls.Field { id: parallelDocuments; Accessible.name: qsTr("Документів одночасно, 1–4"); objectName: "parallelDocumentsField"; Layout.fillWidth: true; inputMethodHints: Qt.ImhDigitsOnly; validator: IntValidator { bottom: 1; top: 4 } enabled: !backend.busy } }
+                            ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; PageControls.Caption { text: qsTr("Запитів до API загалом, 1–16") } PageControls.Field { id: parallelRequests; Accessible.name: qsTr("Запитів до API загалом, 1–16"); objectName: "parallelRequestsField"; Layout.fillWidth: true; inputMethodHints: Qt.ImhDigitsOnly; validator: IntValidator { bottom: 1; top: 16 } enabled: !backend.busy } }
                         }
                         PageControls.Caption { text: qsTr("Запитів за хвилину, 0 — без обмеження") }
-                        PageControls.Field { id: requestsPerMinute; objectName: "requestsPerMinuteField"; Layout.fillWidth: true; inputMethodHints: Qt.ImhDigitsOnly; validator: IntValidator { bottom: 0; top: 6000 } enabled: !backend.busy }
+                        PageControls.Field { id: requestsPerMinute; Accessible.name: qsTr("Запитів за хвилину, 0 — без обмеження"); objectName: "requestsPerMinuteField"; Layout.fillWidth: true; inputMethodHints: Qt.ImhDigitsOnly; validator: IntValidator { bottom: 0; top: 6000 } enabled: !backend.busy }
                         PageControls.Caption { text: qsTr("Ліміт запитів спільний для всіх документів. Більше паралельних запитів допомагає, доки сервіс не обмежує їхню частоту."); wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     }
                 }
@@ -179,7 +179,7 @@ ColumnLayout {
                     ColumnLayout {
                         visible: page.pdfOptionsOpen; Layout.fillWidth: true; spacing: 8
                         PageControls.Caption { text: qsTr("Шлях до BabelDOC") }
-                        PageControls.Field { id: babeldocPath; Layout.fillWidth: true; placeholderText: qsTr("Порожньо — знайти автоматично"); enabled: !backend.busy }
+                        PageControls.Field { id: babeldocPath; objectName: "babeldocPathField"; Accessible.name: qsTr("Шлях до BabelDOC"); Layout.fillWidth: true; placeholderText: qsTr("Порожньо — знайти автоматично"); enabled: !backend.busy }
                         AppButton { text: qsTr("Як налаштувати PDF та OCR"); iconName: "external"; subtle: true; leftAligned: true; leftPadding: 0; onClicked: Qt.openUrlExternally("https://github.com/grebocheck/FormaTranslate/blob/main/docs/PDF.md") }
                             PageControls.Divider { Layout.topMargin: 8; Layout.bottomMargin: 4 }
                         PageControls.Caption { text: qsTr("Розпізнавання сканів") }
@@ -191,12 +191,12 @@ ColumnLayout {
                         }
                         PageControls.Caption { text: qsTr("Автоматично: спочатку локальний OCR, інакше встановлений ABBYY. Звичайний FineReader потребує ручного експорту DOCX."); Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         PageControls.Caption { text: qsTr("Шлях до ABBYY FineReader"); visible: scanProvider.currentIndex !== 1 }
-                        PageControls.Field { id: abbyyPath; objectName: "abbyyPathField"; visible: scanProvider.currentIndex !== 1; Layout.fillWidth: true; placeholderText: qsTr("Порожньо — знайти автоматично"); enabled: !backend.busy }
+                        PageControls.Field { id: abbyyPath; Accessible.name: qsTr("Шлях до ABBYY FineReader"); objectName: "abbyyPathField"; visible: scanProvider.currentIndex !== 1; Layout.fillWidth: true; placeholderText: qsTr("Порожньо — знайти автоматично"); enabled: !backend.busy }
                         PageControls.Caption { objectName: "abbyyDetectionStatus"; text: backend.settings.abbyyReady ? qsTr("ABBYY FineReader знайдено") + (backend.settings.abbyyDetectedPath ? "\n" + backend.settings.abbyyDetectedPath : "") : qsTr("ABBYY FineReader не знайдено"); visible: scanProvider.currentIndex !== 1; color: backend.settings.abbyyReady ? Theme.success : Theme.muted; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         PageControls.Toggle { id: abbyyExtendedCliConfirmed; objectName: "abbyyExtendedCliConfirmed"; visible: scanProvider.currentIndex === 3; text: qsTr("Моя ліцензія ABBYY дозволяє Extended CLI"); enabled: !backend.busy }
                         PageControls.Caption { text: qsTr("Автоматичний експорт доступний лише з відповідною ліцензією Extended CLI. Звичайна або Corporate-ліцензія сама по собі цього не підтверджує."); visible: scanProvider.currentIndex === 3; color: Theme.warning; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         PageControls.Caption { text: qsTr("Шлях до OCR-конвертера"); visible: page.showLocalOcrSettings }
-                            PageControls.Field { id: scanConverterPath; objectName: "scanConverterPathField"; visible: page.showLocalOcrSettings; Layout.fillWidth: true; placeholderText: qsTr("Порожньо — знайти автоматично"); enabled: !backend.busy }
+                            PageControls.Field { id: scanConverterPath; Accessible.name: qsTr("Шлях до OCR-конвертера"); objectName: "scanConverterPathField"; visible: page.showLocalOcrSettings; Layout.fillWidth: true; placeholderText: qsTr("Порожньо — знайти автоматично"); enabled: !backend.busy }
                             PageControls.Caption { objectName: "scanConverterStatus"; visible: page.showLocalOcrSettings; text: backend.settings.scanConverterReady ? qsTr("OCR-конвертер знайдено") : qsTr("OCR-конвертер не знайдено"); color: backend.settings.scanConverterReady ? Theme.success : Theme.warning; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                             PageControls.Caption { text: qsTr("Потрібен окремий локальний OCR-конвертер. API-модель для розпізнавання не використовується."); visible: page.showLocalOcrSettings; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     }
@@ -246,6 +246,28 @@ ColumnLayout {
             if (scanConverterPath.activeFocus || scanProvider.activeFocus)
                 Qt.callLater(page.scrollToScanConverter)
         }
+    }
+
+    Connections {
+        target: page.shell
+        function onActiveFocusItemChanged() {
+            if (page.visible) Qt.callLater(page.revealFocus)
+        }
+    }
+    function revealFocus() {
+        if (!page.visible || !page.shell) return
+        var field = page.shell.activeFocusItem
+        var view = settingsScroll.contentItem
+        if (!field || !view) return
+        var ancestor = field
+        while (ancestor && ancestor !== view.contentItem) ancestor = ancestor.parent
+        if (!ancestor) return
+        var top = field.mapToItem(view.contentItem, 0, 0).y
+        var bottom = top + field.height
+        var y = view.contentY
+        if (top < y + 12) y = top - 32
+        else if (bottom > y + view.height - 12) y = bottom - view.height + 12
+        view.contentY = Math.max(0, Math.min(view.contentHeight - view.height, y))
     }
 
     function saveConfig(testAfterSave) {
