@@ -200,3 +200,42 @@ def test_keyboard_focus_stays_in_view_and_fields_have_localized_names(settings_w
             pytest.fail(f"Tab navigation did not reach {last}")
     assert {"apiModeSelector", "parallelRequestsField", "babeldocPathField"} <= seen
     assert not warnings
+
+
+def test_missing_key_has_same_guidance_and_returns_to_draft(settings_window, qapp, tmp_path):
+    backend, window, warnings = settings_window
+    backend._settings = Settings(model="example-model", api_key="")
+    backend.changed.emit()
+    backend.settingsSaved.emit()
+    source = tmp_path / "source.txt"
+    source.write_text("Text to translate")
+    backend.addFiles([QUrl.fromLocalFile(str(source))])
+    pump(qapp, lambda: backend.pendingDocumentCount == 1 and not backend.busy)
+
+    def item(name):
+        return window.findChild(QQuickItem, name)
+
+    for page, prefix in ((0, "document"), (4, "quick")):
+        window.setProperty("page", page)
+        backend.quickTranslator.setSourceText("Draft")
+        QTest.qWait(20)
+        hint = item("quickStatus" if page else "documentConnectionHint")
+        assert hint.isVisible() and hint.property("text") == "Введіть API-ключ у налаштуваннях підключення."
+        assert not item("quickTranslateButton" if page else "translateButton").isEnabled()
+        button = item(prefix + ("SettingsButton" if page else "ConnectionButton"))
+        assert button.isVisible() and button.property("text")
+        button.clicked.emit()
+        QTest.qWait(20)
+        assert window.property("page") == 2
+        assert item("apiKeyField").hasActiveFocus()
+    select_preset(backend, window, "lmstudio")
+    item("modelField").setProperty("text", "test-local")
+    item("saveSettingsButton").clicked.emit()
+    pump(qapp, lambda: not backend.busy and window.property("page") == 4)
+    assert backend.quickTranslator.sourceText == "Draft"
+    assert item("quickTranslateButton").isEnabled()
+    assert window.property("connectionLabel") == "localhost:1234 · test-local"
+    window.setProperty("page", 0)
+    assert item("translateButton").isEnabled()
+    assert not item("documentConnectionButton").isVisible()
+    assert not warnings

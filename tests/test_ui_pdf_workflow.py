@@ -10,7 +10,7 @@ from forma.settings.config import Settings
 
 
 def load_pdf_window(qapp, monkeypatch, pdf_file):
-    monkeypatch.setattr(Backend, "_read_settings", lambda _: Settings(model="ui-test"))
+    monkeypatch.setattr(Backend, "_read_settings", lambda _: Settings(model="ui-test", base_url="http://localhost/v1"))
     backend = Backend()
     backend.addFiles([str(pdf_file)])
     for _ in range(100):

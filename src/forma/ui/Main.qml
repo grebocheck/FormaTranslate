@@ -37,8 +37,20 @@ ApplicationWindow {
     property alias sourceLanguage: documentWorkspace.sourceLanguage
     property alias targetLanguage: documentWorkspace.targetLanguage
     property alias domain: documentWorkspace.domain
+    readonly property string connectionError: backend.settingsSaving || backend.settingsLoading
+                                              ? "" : backend.settings.connectionError
+    readonly property string connectionLabel: backend.settings.connectionHost
+        ? backend.settings.connectionHost + " · " + backend.settings.model
+        : qsTr("Підключення не налаштовано")
     property int page: 0
+    property int connectionReturnPage: -1
+    function configureConnection() {
+        connectionReturnPage = connectionError ? page : -1
+        page = 2
+        if (connectionReturnPage >= 0) Qt.callLater(settingsPage.focusConnection)
+    }
     onPageChanged: {
+        if (page !== 2) connectionReturnPage = -1
         if (page === 0 || page === 1) backend.setWorkspaceMode(page === 1 ? "review" : "translation")
         if (page === 2) backend.refreshWorkerAvailability()
         if (page === 1 || page === 3) backend.refreshFileAvailability()
@@ -134,7 +146,7 @@ ApplicationWindow {
             PageControls.LabelText { text: "Forma"; font.pixelSize: 21; font.weight: Font.DemiBold }
             Item { Layout.fillWidth: true }
             PageControls.Caption {
-                text: backend.reviewEditing ? qsTr("Редагування перекладу") : backend.recognizingScan ? backend.scanMessage : backend.paused ? qsTr("На паузі") : backend.translating ? backend.queueSummary : backend.busy ? qsTr("Виконуємо завдання…") : backend.settings.model || qsTr("Підключення не налаштовано")
+                text: backend.reviewEditing ? qsTr("Редагування перекладу") : backend.recognizingScan ? backend.scanMessage : backend.paused ? qsTr("На паузі") : backend.translating ? backend.queueSummary : backend.busy ? qsTr("Виконуємо завдання…") : root.connectionLabel
                 color: backend.busy ? root.accent : root.muted
                 elide: Text.ElideMiddle; Layout.maximumWidth: 300
             }
@@ -222,10 +234,10 @@ ApplicationWindow {
                 sourceCodes: root.sourceCodes
                 targetCodes: root.targetCodes
                 languageLabels: root.languageLabels
-                modelName: backend.settings.model || ""
+                connectionError: root.connectionError
                 instructionsActive: backend.translationInstructions.trim().length > 0
                 onInstructionsRequested: instructionsDialog.open()
-                onConfigureRequested: root.page = 2
+                onConfigureRequested: root.configureConnection()
             }
         }
         PageControls.Caption { text: root.page === 4 ? qsTr("Текст і фото для перекладу надсилаються вибраному AI-сервісу.") : qsTr("Документи зберігаються локально. Текст для перекладу надсилається вибраному AI-сервісу."); font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight }

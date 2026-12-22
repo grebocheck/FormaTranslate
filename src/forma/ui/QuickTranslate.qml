@@ -8,7 +8,7 @@ Item {
     required property var sourceCodes
     required property var targetCodes
     required property var languageLabels
-    property string modelName: ""
+    property string connectionError: ""
     readonly property bool imageMode: controller.mode === "image"
     property bool showOriginal: false
     property real imageZoom: 1
@@ -102,9 +102,8 @@ Item {
                 iconName: "edit"; objectName: "quickInstructionsButton"; subtle: true
                 enabled: !page.controller.busy; onClicked: page.instructionsRequested()
             }
-            Caption { text: page.modelName; elide: Text.ElideMiddle; Layout.maximumWidth: 180; visible: page.modelName.length > 0 }
             Button {
-                text: page.modelName ? "" : qsTr("Налаштувати підключення"); iconName: "settings"
+                text: page.connectionError ? qsTr("Налаштувати підключення") : ""; iconName: "settings"
                 hint: qsTr("Модель і підключення"); subtle: true
                 objectName: "quickSettingsButton"; enabled: !page.controller.busy
                 onClicked: page.configureRequested()
@@ -341,7 +340,12 @@ Item {
                 }
             }
             BusyIndicator { running: page.controller.busy; visible: running; Layout.preferredWidth: 24; Layout.preferredHeight: 24; palette.dark: page.accent }
-            Caption { text: page.controller.status; color: page.controller.busy ? page.accent : page.muted; Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
+            Caption {
+                objectName: "quickStatus"
+                text: page.connectionError || page.controller.status
+                color: page.connectionError ? Theme.warning : page.controller.busy ? page.accent : page.muted
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+            }
             Button { text: qsTr("Копіювати фото"); iconName: "copy"; objectName: "quickCopyImage"; visible: page.imageMode && page.controller.hasImageResult; enabled: !page.controller.busy; onClicked: page.controller.copyImage() }
             Button { text: qsTr("Зберегти PNG"); iconName: "save"; objectName: "quickSaveImage"; visible: page.imageMode && page.controller.hasImageResult; enabled: !page.controller.busy; onClicked: page.controller.saveImage() }
         }

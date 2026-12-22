@@ -238,6 +238,8 @@ ColumnLayout {
             page.keyVisible = false
             page.removeSavedKey = false
             page.loadConfig()
+            if (shell.connectionReturnPage >= 0 && !backend.settings.connectionError)
+                shell.page = shell.connectionReturnPage
         }
     }
     Connections {
@@ -270,7 +272,13 @@ ColumnLayout {
         view.contentY = Math.max(0, Math.min(view.contentHeight - view.height, y))
     }
 
+    function focusConnection() {
+        if (page.visible)
+            (modelField.text.trim().length ? apiKey : modelField).forceActiveFocus()
+    }
+
     function saveConfig(testAfterSave) {
+        if (testAfterSave) shell.connectionReturnPage = -1
         var saved = backend.saveSettings({baseUrl: baseUrl.text, model: modelField.text, reviewModel: reviewModel.text,
             providerPreset: page.providerPresetId, requestsPerMinute: requestsPerMinute.text,
             apiMode: apiMode.currentText, responseFormat: responseFormat.currentText, babeldocPath: babeldocPath.text, scanConverterPath: scanConverterPath.text,

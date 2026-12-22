@@ -99,7 +99,7 @@ ColumnLayout {
                     iconName: shell.preparingDocuments ? "document" : backend.translating ? (backend.paused ? "play" : "pause") : "translate"
                     text: shell.preparingDocuments ? qsTr("Підготовка…") : backend.translating ? (backend.paused ? qsTr("Продовжити") : qsTr("Пауза")) : (page.width >= 900 ? qsTr("Перекласти документи (%1)") : qsTr("Перекласти (%1)")).arg(backend.pendingDocumentCount)
                     primary: true; implicitHeight: 36; Layout.topMargin: 18
-                    enabled: !shell.preparingDocuments && !shell.reviewLocked && (backend.translating || (!backend.busy && backend.pendingDocumentCount > 0 && !!backend.settings.model && !shell.needsSourceLanguage && !shell.sameLanguage))
+                    enabled: !shell.preparingDocuments && !shell.reviewLocked && (backend.translating || (!backend.busy && backend.pendingDocumentCount > 0 && !shell.connectionError && !shell.needsSourceLanguage && !shell.sameLanguage))
                     onClicked: backend.translating ? backend.togglePause() : backend.start(shell.sourceCodes[sourceLanguage.currentIndex], shell.targetCodes[targetLanguage.currentIndex], domain.currentText, review.checked, autoGlossary.checked)
                 }
                 PageControls.Action { text: ""; hint: qsTr("Стоп"); Accessible.name: hint; iconName: "stop"; objectName: "cancelButton"; visible: backend.translating || backend.recognizingScan; implicitHeight: 36; Layout.topMargin: 18; onClicked: backend.cancel() }
@@ -117,13 +117,21 @@ ColumnLayout {
             }
 
             RowLayout {
-                visible: !backend.settings.model || backend.translating || !review.checked
+                visible: !!shell.connectionError || backend.translating || !review.checked
                 Layout.fillWidth: true; spacing: 8
                 PageControls.Caption {
-                    text: !backend.settings.model ? qsTr("Спочатку підключіть модель у налаштуваннях.") : backend.translating ? qsTr("Нові файли перекладатимуться з поточними параметрами цього запуску.") : qsTr("Редакторську перевірку вимкнено.")
+                    objectName: "documentConnectionHint"
+                    color: shell.connectionError ? Theme.warning : Theme.muted
+                    text: shell.connectionError || (backend.translating ? qsTr("Нові файли перекладатимуться з поточними параметрами цього запуску.") : qsTr("Редакторську перевірку вимкнено."))
                     Layout.fillWidth: true; wrapMode: Text.WordWrap; font.pixelSize: 11
                 }
-                PageControls.Action { text: qsTr("Налаштувати підключення"); iconName: "settings"; subtle: true; implicitHeight: 28; visible: !backend.settings.model; onClicked: shell.page = 2 }
+                PageControls.Action {
+                    objectName: "documentConnectionButton"
+                    text: qsTr("Налаштувати підключення"); iconName: "settings"
+                    subtle: true; implicitHeight: 30; visible: !!shell.connectionError
+                    enabled: !shell.reviewLocked
+                    onClicked: shell.configureConnection()
+                }
             }
         }
     }

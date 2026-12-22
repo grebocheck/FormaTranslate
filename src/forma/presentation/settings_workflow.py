@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import threading
+from urllib.parse import urlsplit
 
 from forma.core.models import (
     FormaError,
@@ -130,7 +131,15 @@ class SettingsWorkflow:
 
     def settings(self):
         s = self._settings
+        host = error = ""
+        try:
+            s.validate()
+            host = urlsplit(connection_identity(s.base_url, s.api_mode).root).netloc
+        except FormaError as exc:
+            error = tr(str(exc))
         return {
+            "connectionHost": host,
+            "connectionError": error,
             "baseUrl": s.base_url,
             "model": s.model,
             "apiMode": s.api_mode,
