@@ -8,6 +8,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QTimer, QUrl
 from PySide6.QtQml import QQmlApplicationEngine
 from support import pump
+from ui_support import click, item
 
 from forma.presentation.backend import Backend
 from forma.settings import credentials
@@ -262,6 +263,55 @@ def test_qml_settings_save_clears_typed_secret_and_does_not_reload_it(store, qap
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
+def test_connection_button_tests_only_its_own_successfully_saved_profile(store, qapp, monkeypatch):
+    backend = ready_backend()
+    tested = []
+
+    class Probe:
+        def __init__(self, settings):
+            self.settings = settings
+
+        def ping(self):
+            tested.append((self.settings.model, load_preferences().get("model")))
+            return "connected"
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("forma.presentation.settings_workflow.Provider", Probe)
+    engine = QQmlApplicationEngine()
+    engine.rootContext().setContextProperty("backend", backend)
+    engine.load(QUrl.fromLocalFile(str(Path(__file__).parents[1] / "src/forma/ui/Main.qml")))
+    window = engine.rootObjects()[0]
+    try:
+        window.setProperty("page", 2)
+        item(window, "baseUrlField").setProperty("text", ENDPOINT)
+        item(window, "modelField").setProperty("text", "chosen-model")
+        click(window, "testConnectionButton")
+        pump(qapp, lambda: not backend._threads)
+        assert backend.apiStatus == "connected"
+        assert tested == [("chosen-model", "chosen-model")]
+
+        def fail_save(_request):
+            raise OSError()
+
+        item(window, "modelField").setProperty("text", "failed-save")
+        with monkeypatch.context() as mp:
+            mp.setattr("forma.presentation.settings_workflow.persist_settings", fail_save)
+            click(window, "testConnectionButton")
+            pump(qapp, lambda: not backend._threads)
+        assert backend.settings["model"] == "chosen-model"
+        assert backend.messageKind == "error"
+        click(window, "saveSettingsButton")
+        pump(qapp, lambda: not backend._threads)
+        assert backend.settings["model"] == "failed-save"
+        assert tested == [("chosen-model", "chosen-model")]
+    finally:
+        window.close()
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 def test_settings_vault_wait_keeps_gui_responsive_and_preserves_concurrent_theme(store, qapp, monkeypatch):
     backend = ready_backend()
     assert save(backend, {"baseUrl": ENDPOINT, "model": "old-model", "apiKey": "old-key"})
@@ -278,10 +328,17 @@ def test_settings_vault_wait_keeps_gui_responsive_and_preserves_concurrent_theme
 
     monkeypatch.setattr(store, "set_password", slow_set)
     backend.settingsSaved.connect(lambda: completed.append(True))
+    quick = backend.quickTranslator
+    quick.setSourceText("Test text")
+    assert quick.canTranslate
+    monkeypatch.setattr(quick, "_launch", lambda *a, **kw: pytest.fail("Used old connection"))
     try:
-        assert backend.saveSettings({"model": "new-model", "apiKey": "new-key"})
+        assert backend.saveSettings({"baseUrl": "http://localhost:11434/v1", "model": "new-model", "apiKey": "new-key"})
         pump(qapp, entered.is_set)
         assert backend.settingsSaving and backend.busy and backend._settings is before
+        assert not quick.canTranslate
+        quick.translate()
+        assert not quick.busy
         assert not backend.saveSettings({"model": "overlapping-save"})
         QTimer.singleShot(0, lambda: ticks.append(True))
         backend.setUiTheme("dark")
@@ -293,6 +350,7 @@ def test_settings_vault_wait_keeps_gui_responsive_and_preserves_concurrent_theme
         pump(qapp, lambda: not backend.settingsSaving and not backend._threads)
     assert worker_threads and all(value != threading.get_ident() for value in worker_threads)
     assert completed == [True]
+    assert quick.canTranslate and quick.sourceText == "Test text"
     assert backend._settings.api_key == "new-key" and backend.settings["model"] == "new-model"
     assert load_preferences()["ui_theme"] == "dark"
 
@@ -313,6 +371,8 @@ def test_startup_and_reload_track_saved_key_lookup_in_worker(store, qapp, monkey
     monkeypatch.setattr(store, "get_password", slow_get)
     backend = Backend()
     assert backend.settingsLoading and backend.busy and not backend._settings.api_key
+    backend.quickTranslator.setSourceText("Wait for saved credentials")
+    assert not backend.quickTranslator.canTranslate
     assert backend._threads  # Close/settle can track startup work before the first event-loop tick.
     try:
         pump(qapp, entered.is_set)

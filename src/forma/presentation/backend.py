@@ -187,7 +187,7 @@ class Backend(
             self,
             settings=lambda: self._settings,
             launch=self._launch,
-            available=lambda: not self._busy and not self._closing and not self._review_saving,
+            available=lambda: not self.busy and not self._closing and not self._review_saving,
             pickers=self._pickers,
             output_folder=lambda: self._folder,
         )
@@ -962,8 +962,9 @@ class Backend(
         return MemoryWorkflow.clearGlossary(self)
 
     @Slot("QVariantMap", result=bool)
-    def saveSettings(self, values):
-        return SettingsWorkflow.saveSettings(self, values)
+    @Slot("QVariantMap", bool, result=bool)
+    def saveSettings(self, values, test_after_save=False):
+        return SettingsWorkflow.saveSettings(self, values, test_after_save=test_after_save)
 
     @Slot()
     def reloadEnv(self):

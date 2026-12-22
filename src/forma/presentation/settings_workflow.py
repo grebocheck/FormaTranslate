@@ -234,7 +234,7 @@ class SettingsWorkflow:
         self.changed.emit()
         return False
 
-    def saveSettings(self, values):
+    def saveSettings(self, values, *, test_after_save=False):
         if self.busy or self._closing:
             return False
         try:
@@ -269,6 +269,10 @@ class SettingsWorkflow:
                     self._refresh_worker_availability()
                     self._usage.refresh()
                 self.settingsSaved.emit()
+                # The test belongs only to this successful save. Never leave
+                # a pending request attached to a later retry or normal save.
+                if test_after_save and not self._closing:
+                    self.testConnection()
             self.changed.emit()
 
         self._launch(save, handler=receive, done=finish)
@@ -327,7 +331,7 @@ class SettingsWorkflow:
             self._notice(str(exc), "error")
 
     def testConnection(self):
-        if self.busy:
+        if self.busy or self._closing:
             return
         try:
             self._settings.validate()

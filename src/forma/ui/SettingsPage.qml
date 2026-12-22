@@ -208,7 +208,7 @@ ColumnLayout {
         Layout.fillWidth: true; spacing: 10
         PageControls.Caption { text: qsTr("Версія %1").arg(backend.appVersion) + "\nQt/PySide6 · LGPLv3"; font.pixelSize: 10 }
         PageControls.Caption { text: backend.apiStatus; Layout.fillWidth: true; elide: Text.ElideRight }
-        PageControls.Action { text: qsTr("Перевірити підключення"); iconName: "connect"; objectName: "testConnectionButton"; enabled: !backend.busy; onClicked: { if (page.saveConfig()) backend.testConnection() } ToolTip.visible: hovered; ToolTip.text: qsTr("Зберігає налаштування й надсилає короткий запит до моделі") }
+        PageControls.Action { text: qsTr("Перевірити підключення"); iconName: "connect"; objectName: "testConnectionButton"; enabled: !backend.busy; onClicked: page.saveConfig(true); hint: qsTr("Зберігає налаштування й надсилає короткий запит до моделі") }
         PageControls.Action { text: qsTr("Зберегти"); iconName: "save"; objectName: "saveSettingsButton"; primary: true; enabled: !backend.busy; onClicked: page.saveConfig() }
     }
 
@@ -248,7 +248,7 @@ ColumnLayout {
         }
     }
 
-    function saveConfig() {
+    function saveConfig(testAfterSave) {
         var saved = backend.saveSettings({baseUrl: baseUrl.text, model: modelField.text, reviewModel: reviewModel.text,
             providerPreset: page.providerPresetId, requestsPerMinute: requestsPerMinute.text,
             apiMode: apiMode.currentText, responseFormat: responseFormat.currentText, babeldocPath: babeldocPath.text, scanConverterPath: scanConverterPath.text,
@@ -256,7 +256,7 @@ ColumnLayout {
             reasoningEffort: page.nativeProvider ? "" : shell.reasoningCodes[reasoning.currentIndex],
             maxOutputTokens: maxTokens.text, timeout: timeoutField.text,
             parallelDocuments: parallelDocuments.text, maxParallelRequests: parallelRequests.text,
-            apiKey: apiKey.text, rememberKey: rememberKey.checked, removeKey: page.removeSavedKey})
+            apiKey: apiKey.text, rememberKey: rememberKey.checked, removeKey: page.removeSavedKey}, !!testAfterSave)
         return saved
     }
 
