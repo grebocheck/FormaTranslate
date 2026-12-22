@@ -228,6 +228,8 @@ def test_release_collects_standalone_python_stdlib_license(tmp_path, monkeypatch
     monkeypatch.setattr("PySide6.QtWebEngineCore.qWebEngineVersion", lambda: "6.140.0")
     monkeypatch.setitem(prepare.__globals__, "_dependency_names", lambda _: [])
     payload = prepare(tmp_path, tmp_path / "dist/Forma-linux-x86_64")
+    assert json.loads((payload / "third_party/SOURCES.json").read_text())["release"] == "7.8.9"
+    assert "release" not in json.loads((tmp_path / "third_party/SOURCES.json").read_text())
     assert (payload / "licenses/Python/LICENSE.txt").read_text() == "Exact standalone Python license"
 
 

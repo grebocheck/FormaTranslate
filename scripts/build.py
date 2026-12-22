@@ -185,6 +185,10 @@ def prepare_release_materials(
         json.dumps(inventory, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     version = release_version(root)
+    (payload / "third_party/SOURCES.json").write_text(
+        json.dumps({**sources, "release": version}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
     parts = tuple(int(part) for part in version.split(".")) + (0,)
     version_text = (
         "VSVersionInfo(ffi=FixedFileInfo(filevers=" + repr(parts) + ", prodvers=" + repr(parts)
