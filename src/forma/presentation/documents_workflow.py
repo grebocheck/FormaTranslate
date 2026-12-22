@@ -108,7 +108,9 @@ class DocumentWorkflow:
             self._segments_cache = None
             return []
         result = document.get("result")
-        if document.get("history") and self._review_view_id == document["id"] and self._review_context:
+        if (self._review_view_id == document["id"] and self._review_context
+                and (document.get("history") or self._review_context.get("previewMatches"))
+                and self._review_request_key == self._current_review_key()):
             result = self._review_context.get("result")
         segments = result.segments if result else document.get("segments", [])
         language = current_language()
@@ -516,9 +518,12 @@ class DocumentWorkflow:
             )
 
     def requestClose(self):
-        if self._review_editing and not self.applyReviewEdit():
-            self._review_edit_error += " Застосуйте або скасуйте правку перед закриттям."
-            self.reviewEditChanged.emit()
+        if self._review_editing:
+            if self._review_saving or self.applyReviewEdit():
+                self._close_after_review = True
+            else:
+                self._review_edit_error += " Застосуйте або скасуйте правку перед закриттям."
+                self.reviewEditChanged.emit()
             return False
         self._persist_queue()
         self._inspection_pending.clear()

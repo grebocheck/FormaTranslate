@@ -103,10 +103,12 @@ def test_alignment_persists_preserves_existing_edits_and_exports_only_a_copy(app
     backend.beginReviewEdit()
     backend.updateReviewDraft("Previously reviewed ordinary text")
     assert backend.applyReviewEdit()
+    pump(qapp, lambda: not backend.reviewSaving)
     backend.selectReviewEntry(peer.id)
     backend.beginReviewEdit()
     backend.updateReviewDraft("Appendix D. Carefully edited tables")
     assert backend.applyReviewEdit()
+    pump(qapp, lambda: not backend.reviewSaving)
     backend.selectReviewEntry(selected.id)
     assert backend.selectedReviewEntry["canAlignReferences"]
     assert backend.selectedReviewEntry["referenceLabel"] == "E"

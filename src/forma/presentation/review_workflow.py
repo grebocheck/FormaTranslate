@@ -10,7 +10,7 @@ import time
 import uuid
 from pathlib import Path
 
-from forma.core.formats import EDITABLE_SUFFIXES
+from forma.core.formats import EDITABLE_SUFFIXES, PREVIEW_SUFFIXES
 from forma.core.models import (
     FormaError,
     Options,
@@ -20,9 +20,13 @@ from forma.documents.review import (
     actionable_count,
     build_review,
     load_report,
+    parse_report_data,
+    read_report_data,
     refresh_segment_checks,
+    revise_review,
 )
 from forma.localization.catalog import translate_ui_message as tr
+from forma.persistence.library import source_matches
 from forma.persistence.review_store import ReviewStore
 from forma.presentation.file_availability import inspect_files
 from forma.translation.engine import blocking_issues
@@ -39,6 +43,27 @@ def _report_signature(path):
         return None
 
 
+def _needs_text_preview(document):
+    return bool(
+        document and document.get("status") == "done" and document.get("report")
+        and not document.get("result") and not document.get("history")
+        and Path(document["path"]).suffix.lower() not in PREVIEW_SUFFIXES
+    )
+
+
+def _matches_preview(document, data):
+    """Read only paths from the restored queue, never paths supplied in a report."""
+    try:
+        for role, field in (("source", "path"), ("output", "output")):
+            path = Path(document[field])
+            if (not isinstance(data.get(role), str) or Path(data[role]) != path
+                    or not source_matches(path, data.get(role + "_sha256", ""))):
+                return False
+    except (OSError, ValueError, KeyError):
+        return False
+    return True
+
+
 def _recovery_readonly_reason(metadata):
     if metadata.get("retired_extraction"):
         return "Цей звіт доступний лише для перегляду. Запустіть новий переклад, щоб застосувати виправлену обробку прихованого тексту."
@@ -46,6 +71,11 @@ def _recovery_readonly_reason(metadata):
 
 
 class ReviewWorkflow:
+    def _restore_selected_preview(self):
+        if (_needs_text_preview(self._review_document())
+                and self._review_request_key != self._current_review_key()):
+            self._reload_review()
+
     def _review_source(self, document):
         context = self._review_context
         result = context.get("result") if context else document.get("result")
@@ -137,30 +167,35 @@ class ReviewWorkflow:
             self.reviewEditChanged.emit()
 
     def cancelReviewEdit(self):
+        if self._review_saving:
+            return
         self._review_editing = False
         self._review_draft_text = self._review_edit_error = ""
         self.reviewEditChanged.emit()
+        if self._review_refilter:
+            self._review_refilter = False
+            self._filter_review(nearest=True)
 
-    def _save_review_state(self, accepted, edits):
-        context = self._review_context
+    @staticmethod
+    def _write_review_state(context, accepted, edits):
         if not context or not context.get("reportFingerprint") or not context.get("stateFingerprint"):
             raise FormaError("Не вдалося зберегти перевірку: звіт недоступний або змінений.")
-        token = ReviewStore().save(
+        return ReviewStore().save(
             context["report"], accepted, edits,
             expected_fingerprint=context["reportFingerprint"],
             expected_state_fingerprint=context["stateFingerprint"],
         )
-        context["stateFingerprint"] = token
+
+    def _save_review_state(self, accepted, edits):
+        context = self._review_context
+        context["stateFingerprint"] = self._write_review_state(context, accepted, edits)
         self._review_accepted, self._review_edits = accepted, edits
 
     def _rebuild_review(self):
         context = self._review_context
-        payload = build_review(
-            context["result"],
-            context["options"],
-            edits=self._review_edits,
-            accepted=self._review_accepted,
-            checks_current=True,
+        context["checked"], payload = revise_review(
+            context["result"], context["options"], context["checked"],
+            self._review_edits, self._review_accepted,
         )
         self._review_all_entries, self._review_summary = payload["entries"], payload["summary"]
         self._sync_review_counts()
@@ -174,17 +209,17 @@ class ReviewWorkflow:
             return
         # History describes the saved file. Unexported text drafts do not remove
         # its findings; acknowledgements apply only to exactly matching content.
-        summary = self._review_summary
-        if self._review_edits:
-            summary = build_review(
-                context["result"], context["options"], accepted=self._review_accepted, checks_current=True,
-            )["summary"]
-        count = summary["warningCount"]
+        count = sum(
+            amount for key, fingerprint, amount in context["originalWarnings"]
+            if not fingerprint or self._review_accepted.get(key) != fingerprint
+        )
+        before = document.get("warningCount"), document.get("statusText")
         document["warningCount"] = count
         if any(d is document for d in self._documents):
             if document["status"] == "done":
                 document["statusText"] = "Готово · перегляньте зауваження" if count else "Готово"
-            self._persist_queue()
+            if before != (count, document.get("statusText")):
+                self._persist_queue()
         report = str(context["report"]) if context.get("report") else ""
         for entry in self._history:
             if report and entry.get("report") == report and entry.get("warningCount") != count:
@@ -197,7 +232,8 @@ class ReviewWorkflow:
                         self._notice(str(exc), "error")
 
     def applyReviewEdit(self):
-        if not self._review_editing or not self._review_context:
+        """Validate the selected draft immediately, then queue its durable save."""
+        if not self._review_editing or not self._review_context or self._review_saving or self._closing:
             return False
         try:
             context, entry_id = self._review_context, self._review_selected
@@ -221,17 +257,58 @@ class ReviewWorkflow:
             else:
                 edits[entry_id] = revised
             accepted.pop(entry_id, None)
-            self._save_review_state(accepted, edits)
-            self.cancelReviewEdit()
-            self._review_action_error = ""
-            self._rebuild_review()
-            return True
         except (FormaError, StopIteration) as exc:
             self._review_edit_error = (
                 str(exc) or "Фрагмент більше недоступний. Відкрийте документ знову."
             )
             self.reviewEditChanged.emit()
             return False
+        generation, draft = self._review_generation, self._review_draft_text
+        snapshot = dict(context)
+        self._review_saving = True
+        self._review_edit_error = ""
+        completed = []
+
+        def save(emit):
+            checked, payload = revise_review(result, options, snapshot["checked"], edits, accepted)
+            token = self._write_review_state(snapshot, accepted, edits)
+            completed.append((token, checked, payload))
+
+        def current():
+            return (generation == self._review_generation and context is self._review_context
+                    and entry_id == self._review_selected)
+
+        def receive(kind, message):
+            if kind == "error" and current():
+                self._review_edit_error = message
+
+        def finish():
+            self._review_saving = False
+            close, self._close_after_review = self._close_after_review, False
+            if completed and current():
+                token, checked, payload = completed.pop()
+                context.update(stateFingerprint=token, checked=checked)
+                self._review_accepted, self._review_edits = accepted, edits
+                self._review_action_error = ""
+                self._review_all_entries, self._review_summary = payload["entries"], payload["summary"]
+                self._sync_review_counts()
+                if self._review_draft_text == draft:
+                    self._review_editing = False
+                    self._review_draft_text = ""
+                    self._review_refilter = False
+                    self._filter_review(nearest=True)
+                else:
+                    # A queued text change can arrive from the editor after Save.
+                    # Keep the newer draft attached until the next save or cancel.
+                    self._review_refilter = True
+                    self.changed.emit()
+            self.reviewEditChanged.emit()
+            if close and not self._review_editing and self.requestClose():
+                self.closedReady.emit()
+
+        self._launch(save, handler=receive, done=finish)
+        self.reviewEditChanged.emit()
+        return True
 
     def discardReviewEdit(self):
         entry_id = self._review_selected
@@ -430,9 +507,7 @@ class ReviewWorkflow:
         self._filter_review()
 
     def _filter_review(self, *, nearest=False):
-        previous_index = next(
-            (index for index, entry in enumerate(self._review_entries) if entry["id"] == self._review_selected), 0,
-        ) if nearest else 0
+        previous_index = self._review_positions.get(self._review_selected, 0) if nearest else 0
         query = self._review_search.casefold().strip()
         self._review_entries = [
             entry
@@ -454,7 +529,9 @@ class ReviewWorkflow:
                 ).casefold()
             )
         ]
-        if not any(entry["id"] == self._review_selected for entry in self._review_entries):
+        # Qt bindings can read the new selection before the list model syncs.
+        self._review_positions = {row["id"]: index for index, row in enumerate(self._review_entries)}
+        if self._review_selected not in self._review_positions:
             self._review_selected = (
                 self._review_entries[min(previous_index, len(self._review_entries) - 1)]["id"]
                 if self._review_entries else ""
@@ -472,20 +549,13 @@ class ReviewWorkflow:
     def selectReviewEntry(self, entry_id):
         if self._review_editing or self._review_saving:
             return
-        if any(entry["id"] == entry_id for entry in self._review_entries):
+        if entry_id in self._review_positions:
             self._review_selected = entry_id
             self._persist_workspace()
             self.changed.emit()
 
     def stepReviewEntry(self, delta):
-        index = next(
-            (
-                i
-                for i, entry in enumerate(self._review_entries)
-                if entry["id"] == self._review_selected
-            ),
-            -1,
-        )
+        index = self._review_positions.get(self._review_selected, -1)
         target = index + (1 if delta > 0 else -1)
         if 0 <= target < len(self._review_entries):
             self.selectReviewEntry(self._review_entries[target]["id"])
@@ -559,6 +629,7 @@ class ReviewWorkflow:
         self._review_generation += 1
         generation = self._review_generation
         self._review_all_entries, self._review_entries, self._review_selected = [], [], ""
+        self._review_positions = {}
         self._review_summary = self._empty_review_summary()
         self._review_context = None
         self._review_accepted, self._review_edits = {}, {}
@@ -566,9 +637,11 @@ class ReviewWorkflow:
         self.reviewEditChanged.emit()
         self._review_pending = False
         document = self._review_document()
-        if not document or self._closing or not self._review_enabled:
+        preview = _needs_text_preview(document)
+        if not document or self._closing or not (self._review_enabled or preview):
             self.changed.emit()
             return
+        document = dict(document)
         result, report = document.get("result"), document.get("report", "")
         recovery = not result and not report and bool(document.get("diagnosticReport"))
         if recovery:
@@ -591,6 +664,7 @@ class ReviewWorkflow:
             state = {"reportFingerprint": "", "stateFingerprint": "", "accepted": {}, "edits": {}}
             state_error = ""
             recovery_metadata = None
+            preview_matches = False
             signature = _report_signature(report) if report else None
             if report:
                 try:
@@ -599,6 +673,11 @@ class ReviewWorkflow:
                     state_error = str(exc)
                 if recovery:
                     current_result, current_options, recovery_metadata = load_failure_report(Path(report))
+                elif preview:
+                    data = read_report_data(Path(report))
+                    preview_matches = _matches_preview(document, data)
+                    current_result, current_options = parse_report_data(data, Path(report))
+                    current_result = refresh_segment_checks(current_result, current_options)
                 else:
                     current_result, current_options = load_report(Path(report))
                 if state["reportFingerprint"]:
@@ -617,17 +696,27 @@ class ReviewWorkflow:
                 raise FormaError(
                     "Чернетка містить невідомі фрагменти. Збережені правки не змінено."
                 )
-            payload = build_review(
-                current_result, current_options, edits=state["edits"], accepted=state["accepted"], checks_current=True,
-            )
+            payload = build_review(current_result, current_options, accepted=state["accepted"], checks_current=True)
+            original_warnings = [
+                (entry["id"], entry["fingerprint"] if entry["severity"] != "error" else "", entry["issueCount"])
+                for entry in payload["entries"] if entry["issueCount"]
+            ]
+            checked = current_result
+            if state["edits"]:
+                checked, payload = revise_review(
+                    current_result, current_options, checked, state["edits"], state["accepted"],
+                )
             payload.update(
                 context={
                     "result": current_result,
+                    "checked": checked,
+                    "originalWarnings": original_warnings,
                     "options": current_options,
                     "report": Path(report) if report else None,
                     "reportFingerprint": state["reportFingerprint"],
                     "stateFingerprint": state["stateFingerprint"],
                     "reportSignature": signature,
+                    "previewMatches": preview_matches,
                     "recovery": recovery_metadata,
                 },
                 state=state,

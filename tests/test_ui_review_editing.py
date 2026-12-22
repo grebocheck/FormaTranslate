@@ -71,9 +71,11 @@ def test_real_review_confirm_edit_apply_and_export_controls(qapp, reviewed, monk
             assert not export.isVisible() and not export.isEnabled()
         assert all(path.read_bytes() == original for path, original in artifacts.items())
         click("reviewApplyButton")
+        pump(qapp, lambda: not backend.reviewSaving)
         assert not backend.reviewEditing and backend.reviewHasEdits
         assert target.property("readOnly")
         assert export.isVisible() and export.isEnabled()
+        assert window.findChild(QQuickItem, "reviewDraftNote").isVisible()
         # Secondary undo restores the generated text; it never writes the file.
         click("reviewMoreActionsButton")
         click("reviewDiscardEditButton")
@@ -92,12 +94,15 @@ def test_real_review_confirm_edit_apply_and_export_controls(qapp, reviewed, monk
         target.forceActiveFocus()
         QTest.keyClick(window, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
         QTest.qWait(10)
+        pump(qapp, lambda: not backend.reviewSaving)
         assert not backend.reviewEditing and backend.reviewHasEdits
         click("reviewExportButton")
         pump(qapp, lambda: not backend._threads)
         assert not backend.reviewActionError
         assert backend.reviewDocument["output"] != str(result.output)
         assert Path(backend.reviewDocument["output"]).is_file()
+        assert not window.findChild(QQuickItem, "reviewDraftNote").isVisible()
+        assert window.findChild(QQuickItem, "workspaceResultsFolder").isVisible()
         assert not backend.reviewHasEdits
         assert not provider_requests
         assert not warnings, "\n".join(warnings)

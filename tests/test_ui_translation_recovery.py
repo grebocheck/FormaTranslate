@@ -128,6 +128,7 @@ def test_real_failure_controls_edit_validate_and_resume_without_api(qapp, failed
         target.setProperty("text", "Pressure 20 bar")
         QTest.qWait(10)
         click("reviewApplyButton")
+        pump(qapp, lambda: not backend.reviewSaving)
         assert not backend.reviewEditing and backend.reviewHasEdits
         assert export.isEnabled()
         click("reviewExportButton")
@@ -156,6 +157,7 @@ def test_recovery_draft_restores_but_changed_source_cannot_resume(qapp, failed_t
     backend.beginReviewEdit()
     backend.updateReviewDraft("Pressure 20 bar")
     assert backend.applyReviewEdit(), backend.reviewEditError
+    pump(qapp, lambda: not backend.reviewSaving)
     restored = Backend()
     interrupted = None
     try:

@@ -97,6 +97,7 @@ def test_unapplied_editor_blocks_switch_and_applied_draft_survives_switch(review
     assert backend.workspaceDocumentId == selected and backend.workspaceMode == "review"
     assert backend.reviewEditing and backend.reviewDraftText == "Введення теплолічильника в експлуатацію"
     assert backend.applyReviewEdit()
+    pump(qapp, lambda: not backend.reviewSaving)
     backend.reviewHistory("other")
     settled(qapp, backend)
     backend.selectWorkspaceDocument(selected)

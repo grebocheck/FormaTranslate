@@ -67,6 +67,7 @@ def test_edit_applies_draft_then_exports_separate_copy_without_api(reviewed, qap
     backend.setReviewFilter("issues")
     assert backend.reviewFilter == "all"
     assert backend.applyReviewEdit(), backend.reviewEditError
+    pump(qapp, lambda: not backend.reviewSaving)
     assert not backend.reviewEditing
     assert backend.selectedReviewEntry["edited"]
     assert backend.reviewHasEdits
@@ -96,6 +97,7 @@ def test_edit_applies_draft_then_exports_separate_copy_without_api(reviewed, qap
     backend.beginReviewEdit()
     backend.updateReviewDraft("Умови експлуатації")
     assert backend.applyReviewEdit()
+    pump(qapp, lambda: not backend.reviewSaving)
     assert backend.selectedReviewId == entries[index + 1]["id"]
     assert entry.id in ReviewStore().load(backend._review_context["report"])["edits"]
 
@@ -121,6 +123,7 @@ def test_draft_restores_after_reopen_and_can_be_discarded(reviewed, qapp):
     backend.beginReviewEdit()
     backend.updateReviewDraft("Введення теплолічильника в експлуатацію")
     assert backend.applyReviewEdit()
+    pump(qapp, lambda: not backend.reviewSaving)
     backend.reviewHistory("attempt")
     pump(qapp, lambda: not backend._threads)
     backend.selectReviewEntry(segment.id)
@@ -132,7 +135,7 @@ def test_draft_restores_after_reopen_and_can_be_discarded(reviewed, qapp):
     assert not ReviewStore().load(result.report)["edits"]
 
 
-def test_changed_report_rejects_approval_and_save_without_overwriting_state(reviewed):
+def test_changed_report_rejects_approval_and_save_without_overwriting_state(reviewed, qapp):
     backend, result, _ = reviewed
     raw = json.loads(result.report.read_text())
     raw["model"] = "changed-model"
@@ -142,7 +145,8 @@ def test_changed_report_rejects_approval_and_save_without_overwriting_state(revi
     assert backend.reviewActionError
     backend.beginReviewEdit()
     backend.updateReviewDraft("Введення теплолічильника в експлуатацію")
-    assert not backend.applyReviewEdit()
+    assert backend.applyReviewEdit()
+    pump(qapp, lambda: not backend.reviewSaving)
     assert "змінився" in backend.reviewEditError
 
 
@@ -162,7 +166,8 @@ def test_concurrent_review_change_preserves_saved_state_and_active_draft(reviewe
     backend.beginReviewEdit()
     draft = "Введення теплолічильника в експлуатацію"
     backend.updateReviewDraft(draft)
-    assert not backend.applyReviewEdit()
+    assert backend.applyReviewEdit()
+    pump(qapp, lambda: not backend.reviewSaving)
     assert "Збережена перевірка змінилася" in backend.reviewEditError
     assert backend.reviewEditing and backend.reviewDraftText == draft
     assert store.load(result.report)["edits"] == edits
@@ -173,4 +178,72 @@ def test_concurrent_review_change_preserves_saved_state_and_active_draft(reviewe
     backend.beginReviewEdit()
     backend.updateReviewDraft(draft)
     assert backend.applyReviewEdit(), backend.reviewEditError
+    pump(qapp, lambda: not backend.reviewSaving)
     assert store.load(result.report)["edits"][segment.id] == "<r0>" + draft + "</r0>"
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_close_waits_for_durable_review_commit_and_aborts_on_conflict(
+    reviewed, qapp, monkeypatch, conflict,
+):
+    backend, result, segment = reviewed
+    started, release = threading.Event(), threading.Event()
+    closed = []
+    backend.closedReady.connect(lambda: closed.append(True))
+    save = ReviewStore.save
+
+    def blocked(*args, **kwargs):
+        assert threading.current_thread() is not threading.main_thread()
+        started.set()
+        assert release.wait(5)
+        return save(*args, **kwargs)
+
+    monkeypatch.setattr(ReviewStore, "save", blocked)
+    draft = "Введення теплолічильника в експлуатацію"
+    backend.beginReviewEdit()
+    backend.updateReviewDraft(draft)
+    try:
+        assert not backend.requestClose()
+        pump(qapp, started.is_set)
+        assert backend.reviewSaving and backend.reviewEditing and not closed
+        assert not backend.applyReviewEdit() and not backend.requestClose()
+        if conflict:
+            save(ReviewStore(), result.report, {}, {segment.id: "<r0>Інша правка</r0>"})
+    finally:
+        release.set()
+        pump(qapp, lambda: not backend._threads)
+    edits = ReviewStore().load(result.report)["edits"]
+    if conflict:
+        assert not closed and backend.reviewEditing and backend.reviewEditError
+        assert backend.reviewDraftText == draft and edits[segment.id] == "<r0>Інша правка</r0>"
+    else:
+        assert closed == [True] and not backend.reviewEditing
+        assert edits[segment.id] == "<r0>" + draft + "</r0>"
+
+
+def test_only_changed_segment_rechecked_and_newer_draft_survives_commit(reviewed, qapp, monkeypatch):
+    import forma.documents.review as review
+
+    backend, result, segment = reviewed
+    checked = []
+    original = review.translation_issues
+
+    def check(current, *args):
+        assert threading.current_thread() is not threading.main_thread()
+        checked.append(current.id)
+        return original(current, *args)
+
+    monkeypatch.setattr(review, "translation_issues", check)
+    backend.beginReviewEdit()
+    backend.updateReviewDraft("Первинна правка")
+    assert backend.applyReviewEdit()
+    backend.updateReviewDraft("Наступна правка")
+    pump(qapp, lambda: not backend.reviewSaving)
+    assert checked == [segment.id]
+    assert backend.reviewEditing and backend.reviewDraftText == "Наступна правка"
+    assert ReviewStore().load(result.report)["edits"][segment.id] == "<r0>Первинна правка</r0>"
+    assert backend.applyReviewEdit()
+    pump(qapp, lambda: not backend.reviewSaving)
+    assert checked == [segment.id, segment.id] and not backend.reviewEditing
+    assert backend.selectedReviewEntry["translation"] == "Наступна правка"
+    assert ReviewStore().load(result.report)["edits"][segment.id] == "<r0>Наступна правка</r0>"

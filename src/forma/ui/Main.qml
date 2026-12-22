@@ -83,7 +83,7 @@ ApplicationWindow {
     property var titles: [qsTr("Переклад документів"), qsTr("Перевірка документа"), qsTr("Налаштування"), qsTr("Історія перекладів"), qsTr("Переклад тексту та фото")]
     readonly property var navigationPages: [0, 4, 3, 2]
     readonly property bool hasCompleted: backend.hasCompletedDocuments
-    readonly property int reviewEntryIndex: backend.reviewEntries.findIndex(function(entry) { return entry.id === backend.selectedReviewId })
+    readonly property int reviewEntryIndex: backend.reviewEntryIndex
     readonly property bool reviewLocked: backend.reviewEditing || backend.reviewSaving || backend.memoryWorking
     property string languageMemoryProjectId: ""
     property var themeCodes: ["system", "light", "dark"]

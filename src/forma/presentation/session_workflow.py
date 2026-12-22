@@ -83,6 +83,7 @@ class SessionWorkflow:
                 "reportExists": self._file_status.is_file(report),
                 "sourceExists": self._file_status.is_file(document.get("path")),
                 "outputExists": self._file_status.is_file(document.get("output")),
+                "outputDirectory": str(Path(document["output"]).parent) if document.get("output") else "",
                 "reviewAvailable": bool(document.get("report") or document.get("diagnosticReport") or document.get("result"))}
 
     @staticmethod

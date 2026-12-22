@@ -14,13 +14,19 @@ from forma.core.models import (
 )
 from forma.localization.catalog import current_language
 from forma.localization.catalog import translate_ui_message as tr
+from forma.persistence.library import source_matches
 
 
 class HistoryWorkflow:
     def _persist_queue(self):
         if self._library:
             try:
-                self._library.save_queue(self._documents)
+                # Empty is an inspection result, not a persistent queue state.
+                # Reinspect after restart in case the file has been updated.
+                self._library.save_queue([
+                    {**doc, "status": "loading"} if doc["status"] == "empty" else doc
+                    for doc in self._documents
+                ])
             except FormaError as exc:
                 self._notice(str(exc), "error")
         self._persist_workspace()
@@ -49,6 +55,10 @@ class HistoryWorkflow:
             "warningCount": document.get("warningCount", 0) if result else 0,
             "error": document.get("error", ""),
         }
+        if result:
+            record["sourceSha256"] = getattr(result, "preparation", {}).get(
+                "original_source_sha256", getattr(result, "source_sha256", "")
+            )
         try:
             self._library.add_history(record)
             self._history = self._library.list_history()
@@ -111,11 +121,38 @@ class HistoryWorkflow:
         entry = self._history_entry(entry_id)
         if not entry or not self.canAddDocuments:
             return
-        if not entry.get("source") or not Path(entry["source"]).is_file():
+        path = Path(entry.get("source", ""))
+        if not path.is_absolute() or not path.is_file():
             self._notice(
                 "Оригінал переміщено чи видалено. Додайте файл із нового розташування.", "warning"
             )
             return
+        digest = entry.get("sourceSha256")
+        if digest:
+            queue = self._queue
+
+            def check(emit):
+                try:
+                    valid = source_matches(path, digest)
+                except OSError:
+                    valid = False
+                emit("verified", valid)
+
+            def receive(kind, valid):
+                if (self._closing or self._review_editing or self._review_saving
+                        or not self.canAddDocuments or queue is not self._queue
+                        or self._history_entry(entry_id) != entry):
+                    return
+                if kind != "verified" or not valid:
+                    self._notice("Оригінал змінився після створення звіту.", "warning")
+                    return
+                self._requeue_source(entry)
+
+            self._launch(check, handler=receive)
+            return
+        self._requeue_source(entry)
+
+    def _requeue_source(self, entry):
         existing = next((d for d in self._documents if d["path"] == entry.get("source")), None)
         if existing:
             self.selectWorkspaceDocument(existing["id"])

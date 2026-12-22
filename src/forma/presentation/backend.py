@@ -171,6 +171,7 @@ class Backend(
         self._review_pending = False
         self._review_all_entries = []
         self._review_entries = []
+        self._review_positions = {}
         self._review_selected = ""
         self._review_filter = "all"
         self._review_search = ""
@@ -179,6 +180,9 @@ class Backend(
         self._review_accepted = {}
         self._review_edits = {}
         self._review_editing = False
+        self._review_refilter = False
+        self._close_after_review = False
+        self._review_model_snapshot = None
         self._review_draft_text = ""
         self._review_edit_error = ""
         self._review_action_error = ""
@@ -262,6 +266,7 @@ class Backend(
         self.changed.connect(self._sync_document_model)
         self.languageChanged.connect(self._sync_document_model)
         self._sync_document_model()
+        self._restore_selected_preview()
         if self._settings_loading:
             self._load_saved_credentials()
 
@@ -271,7 +276,10 @@ class Backend(
             return
         self._document_model.sync(DocumentWorkflow.documents(self))
         self._workspace_document_model.sync(SessionWorkflow.workspaceDocuments(self))
-        self._review_entry_model.sync(ReviewWorkflow.reviewEntries(self))
+        snapshot = self._review_model_snapshot
+        if snapshot is None or snapshot[0] is not self._review_entries or snapshot[1] != self._ui_language:
+            self._review_model_snapshot = (self._review_entries, self._ui_language)
+            self._review_entry_model.sync(ReviewWorkflow.reviewEntries(self))
 
     def _read_settings(self):
         return Settings.load(load_credentials=False)
@@ -354,6 +362,14 @@ class Backend(
     @Property("QVariantList", notify=changed)
     def reviewEntries(self):
         return ReviewWorkflow.reviewEntries(self)
+
+    @Property(int, notify=changed)
+    def reviewEntryIndex(self):
+        return self._review_positions.get(self._review_selected, -1)
+
+    @Property(int, notify=changed)
+    def reviewEntryCount(self):
+        return len(self._review_entries)
 
     @Property(QObject, constant=True)
     def reviewEntryModel(self):

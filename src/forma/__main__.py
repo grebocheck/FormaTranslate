@@ -145,8 +145,8 @@ def main() -> int:
                     memory_project_id=args.memory_project or "",
                 )
                 result = TranslationEngine(settings).translate(
-                    args.file,
-                    args.output,
+                    args.file.expanduser().resolve(),
+                    args.output.expanduser().resolve(),
                     options,
                     lambda percent, message: print(f"{percent:3d}% {message}", file=sys.stderr),
                 )

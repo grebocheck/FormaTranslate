@@ -159,6 +159,8 @@ def test_odf_queue_review_and_restart(qapp, monkeypatch, tmp_path, suffix, profi
         settle(qapp, restored)
         assert restored.documents[0]["status"] == "done"
         assert restored.documents[0]["report"] == row["report"]
+        if suffix == ".ods":
+            assert restored.segments == backend.segments and restored.segments
     finally:
         for instance in (backend, restored):
             if instance is not None:

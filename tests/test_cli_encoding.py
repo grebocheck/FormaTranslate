@@ -92,6 +92,7 @@ def test_preview_worker_unicode_argument_error_stays_before_settings_or_gui(monk
 
 
 def test_translation_progress_and_result_path_use_utf8_not_json_escaping(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
     destination = tmp_path / "Переклади — Łódź" / "Документ №25.uk.txt"
     monkeypatch.setattr(Settings, "load", classmethod(lambda cls, env_path=None: Settings()))
 
@@ -100,11 +101,13 @@ def test_translation_progress_and_result_path_use_utf8_not_json_escaping(monkeyp
             pass
 
         def translate(self, source, output, options, progress):
+            assert source == tmp_path / "Джерело.txt"
+            assert output == tmp_path / "results"
             progress(50, "Перекладаємо документ — 25 кВт")
             return SimpleNamespace(output=destination)
 
     monkeypatch.setattr("forma.translation.engine.TranslationEngine", OfflineEngine)
-    result, output, errors = redirected_main(monkeypatch, ["translate", tmp_path / "Джерело.txt", "--no-review"])
+    result, output, errors = redirected_main(monkeypatch, ["translate", "Джерело.txt", "--no-review"])
     assert result == 0
     assert output.decode("utf-8").strip() == str(destination)
     assert "50% Перекладаємо документ — 25 кВт" in errors.decode("utf-8")

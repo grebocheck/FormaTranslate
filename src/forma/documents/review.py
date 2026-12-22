@@ -236,7 +236,9 @@ def entry_fingerprint(entry: dict) -> str:
     ).hexdigest()
 
 
-def refresh_segment_checks(result: TranslationResult, options: Options) -> TranslationResult:
+def refresh_segment_checks(
+    result: TranslationResult, options: Options, *, changed_ids: set[str] | None = None,
+) -> TranslationResult:
     """Return current local findings without mutating the report or its result.
 
     Only deterministic findings for present Office segments are replaced. Keep
@@ -246,7 +248,7 @@ def refresh_segment_checks(result: TranslationResult, options: Options) -> Trans
     if result.engine != "babeldoc":
         # Re-evaluate old heuristic findings with today's rules. Structural and
         # document-level findings remain; the original report is never rewritten.
-        segment_ids = {segment.id for segment in result.segments}
+        segment_ids = changed_ids if changed_ids is not None else {s.id for s in result.segments}
         issues = [
             issue
             for issue in issues
@@ -254,6 +256,8 @@ def refresh_segment_checks(result: TranslationResult, options: Options) -> Trans
             and (issue.code not in SEGMENT_CHECK_CODES or issue.segment_id not in segment_ids)
         ]
         for segment in result.segments:
+            if segment.id not in segment_ids:
+                continue
             translated = result.translations.get(segment.id, "")
             if not plain_text(translated).strip() and segment.plain.strip():
                 issues.append(
@@ -282,6 +286,30 @@ def build_review(result: TranslationResult, options: Options, *, edits=None, acc
     # always need fresh checks; callers cannot use the flag to bypass them.
     if edits or not checks_current:
         result = refresh_segment_checks(result, options)
+    return _review_entries(result, edits, accepted)
+
+
+def revise_review(original, options, previous, edits, accepted):
+    """Reuse checks for unchanged translations in the same loaded report.
+
+    The original is immutable. A discarded edit restores the original text and
+    triggers the same checks as a new edit. Document references always use all
+    translations, since one heading can invalidate another's acknowledgement.
+    """
+    translations = {**original.translations, **edits}
+    changed = {
+        segment.id for segment in original.segments
+        if previous.translations.get(segment.id) != translations.get(segment.id)
+    }
+    current = previous
+    if changed:
+        current = refresh_segment_checks(
+            replace(previous, translations=translations), options, changed_ids=changed,
+        )
+    return current, _review_entries(current, edits, accepted)
+
+
+def _review_entries(result, edits, accepted):
     issues = result.issues
     entries = {
         segment.id: {

@@ -156,6 +156,7 @@ def test_epub_queue_plain_edit_export_and_restart(qapp, monkeypatch, tmp_path, v
         assert draft.count("\n") == 1 and "Привіт" in draft
         backend.updateReviewDraft(draft)
         assert backend.applyReviewEdit(), backend.reviewEditError
+        pump(qapp, lambda: not backend.reviewSaving)
         backend.exportReviewEdits()
         pump(qapp, lambda: not backend.reviewSaving)
         settle(qapp, backend)
@@ -169,6 +170,9 @@ def test_epub_queue_plain_edit_export_and_restart(qapp, monkeypatch, tmp_path, v
         restored = Backend()
         settle(qapp, restored)
         assert restored.documents[0]["status"] == "done" and restored.documents[0]["report"] == queued["report"]
+        restored.selectWorkspaceDocument(queued["id"])
+        settle(qapp, restored)
+        assert any("Вітаю" in row["translation"] for row in restored.segments)
     finally:
         for instance in (backend, restored):
             if instance is not None:

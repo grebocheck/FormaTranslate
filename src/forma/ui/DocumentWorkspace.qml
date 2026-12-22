@@ -224,6 +224,14 @@ RowLayout {
                 PageControls.NavigationTab { objectName: "reviewTab"; text: qsTr("Перевірка"); iconName: "review"; implicitHeight: 40; onClicked: backend.setWorkspaceMode("review") }
             }
             PageControls.Action {
+                objectName: "workspaceResultsFolder"
+                visible: !!workspace.activeDocument.outputDirectory
+                enabled: workspace.activeDocument.outputExists !== false && !shell.reviewLocked
+                iconName: "folder"; hint: qsTr("Відкрити папку перекладів"); Accessible.name: hint
+                subtle: true; implicitHeight: 34; implicitWidth: 34
+                onClicked: backend.openPath(workspace.activeDocument.outputDirectory)
+            }
+            PageControls.Action {
                 objectName: "workspaceFileActionsButton"; text: qsTr("Дії"); iconName: "chevron-down"; subtle: true; implicitHeight: 34
                 Layout.minimumWidth: implicitWidth
                 visible: !!workspace.activeDocument.id; enabled: !shell.reviewLocked

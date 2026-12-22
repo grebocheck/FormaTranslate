@@ -268,6 +268,7 @@ def test_manual_preference_and_conflict_require_separate_explicit_replacement(
     backend.beginReviewEdit()
     backend.updateReviewDraft("Rated pump power 16 kW")
     assert backend.applyReviewEdit()
+    settle(qapp, backend)
     backend.rememberReviewWording()
     settle(qapp, backend)
     assert backend.memoryConflict["active"]
@@ -294,6 +295,7 @@ def test_manual_preference_replacement_does_not_refresh_a_stale_approval_token(
     backend.beginReviewEdit()
     backend.updateReviewDraft("Rated pump power 16 kW")
     assert backend.applyReviewEdit()
+    settle(qapp, backend)
     backend.rememberReviewWording()
     settle(qapp, backend)
     token = backend.memoryConflict["expected_revision"]
@@ -372,6 +374,7 @@ def test_preferred_dialog_async_close_preserves_conflict_and_replacement(
         backend.beginReviewEdit()
         backend.updateReviewDraft("Rated pump power 16 kW")
         assert backend.applyReviewEdit()
+        settle(qapp, backend)
         remember()
         confirm.clicked.emit()
         settle(qapp, backend)

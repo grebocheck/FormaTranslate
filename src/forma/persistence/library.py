@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -60,6 +61,7 @@ HISTORY_FIELDS = {
     "name",
     "format",
     "source",
+    "sourceSha256",
     "output",
     "report",
     "sourceLanguage",
@@ -86,6 +88,7 @@ INTEGER_FIELDS = {
 }
 PATH_FIELDS = {"path", "source", "output", "report", "diagnosticReport"}
 _URL = re.compile(r"\b(?:https?|ftp)://\S+", re.IGNORECASE)
+_DIGEST = re.compile(r"[0-9a-f]{64}")
 _FAILURE = "Не вдалося прочитати або зберегти бібліотеку перекладів. Перевірте доступ до папки даних та цілісність бази; наявні дані не перезаписано."
 
 
@@ -115,6 +118,8 @@ def _clean(record: dict, *, history: bool) -> dict:
             limit = 8192 if key in PATH_FIELDS else 4096 if key in {"error", "statusText"} else 1024
             if len(value) > limit:
                 raise FormaError("Завелике текстове поле бібліотеки перекладів.")
+            if key == "sourceSha256" and value and not _DIGEST.fullmatch(value):
+                raise FormaError("Некоректний запис бібліотеки перекладів.")
             if key in {"error", "statusText"}:
                 value = _URL.sub("[адресу приховано]", value)
             elif _URL.search(value):
@@ -144,6 +149,33 @@ def _clean(record: dict, *, history: bool) -> dict:
 def _report_key(value: str) -> str:
     # Absolute normalization also deduplicates relative reports from earlier app versions.
     return os.path.normcase(os.path.abspath(os.path.expanduser(value))) if value else ""
+
+
+def source_matches(path: Path, digest: str) -> bool:
+    """Compare a regular local file to a saved report identity on a worker."""
+    if not isinstance(digest, str) or not _DIGEST.fullmatch(digest):
+        return False
+    if not path.is_absolute() or not path.is_file():
+        return False
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest() == digest
+
+
+def _import_source(source: str, digest: str, report: Path) -> str:
+    path = Path(source)
+    if path.is_absolute():
+        return source
+    # Older CLI reports used paths relative to the invocation directory. Try
+    # colocated files and the default results/ layout only with proof of identity.
+    if digest and ".." not in path.parts and not path.drive:
+        for base in (report.parent, report.parent.parent):
+            candidate = base / path
+            try:
+                if source_matches(candidate, digest):
+                    return str(candidate)
+            except OSError:
+                continue
+    return ""
 
 
 class TranslationLibrary:
@@ -209,7 +241,11 @@ class TranslationLibrary:
     @staticmethod
     def _decode(payload: str, *, history: bool) -> dict:
         try:
-            return _clean(json.loads(payload), history=history)
+            record = _clean(json.loads(payload), history=history)
+            if history and record.get("source") and not Path(record["source"]).is_absolute():
+                # Previously imported records must never resolve against the GUI's cwd.
+                record["source"] = ""
+            return record
         except (ValueError, TypeError, FormaError):
             raise FormaError(
                 "Пошкоджений запис бібліотеки перекладів. Наявні дані не змінено."
@@ -239,18 +275,27 @@ class TranslationLibrary:
                 ],
             )
 
-    def add_history(self, record: dict) -> None:
+    def add_history(self, record: dict, *, imported: bool = False) -> None:
         clean = _clean(record, history=True)
         report = _report_key(clean.get("report", ""))
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             existing = (
-                connection.execute("SELECT id FROM history WHERE report=?", (report,)).fetchone()
+                connection.execute("SELECT id, payload FROM history WHERE report=?", (report,)).fetchone()
                 if report
                 else None
             )
             if existing:
                 clean["id"] = existing[0]
+                if imported:
+                    previous = self._decode(existing[1], history=True)
+                    # Local timestamps and reviewed counts describe this attempt
+                    # more accurately than file mtime and raw report warnings.
+                    if not (previous.get("sourceSha256") and clean.get("sourceSha256")
+                            and previous["sourceSha256"] != clean["sourceSha256"]):
+                        for key, value in previous.items():
+                            if key != "output" and (value != "" or key not in clean):
+                                clean[key] = value
             connection.execute(
                 "INSERT INTO history(id, report, finished_at, payload) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET report=excluded.report, finished_at=excluded.finished_at, payload=excluded.payload",
                 (
@@ -297,20 +342,34 @@ class TranslationLibrary:
             if file_format not in SUPPORTED_FORMATS:
                 return False
             source = data.get("source")
-            if not isinstance(source, str) or not source:
+            if not isinstance(source, str) or not source or _URL.search(source):
+                return False
+            digest = data.get("source_sha256", "")
+            preparation = data.get("preparation")
+            if (isinstance(preparation, dict) and preparation.get("kind") == "ocr"
+                    and preparation.get("prepared_source") == source):
+                source = preparation.get("original_source")
+                digest = preparation.get("original_source_sha256")
+                if not isinstance(source, str) or not source or _URL.search(source):
+                    return False
+            if not isinstance(digest, str) or (digest and not _DIGEST.fullmatch(digest)):
+                return False
+            profile = data.get("translation_profile", {})
+            if not isinstance(profile, dict):
                 return False
             options = data["options"]
             record = {
                 "id": "import-" + uuid.uuid5(uuid.NAMESPACE_URL, _report_key(str(path))).hex,
                 "name": output.name,
                 "format": file_format,
-                "source": source,
+                "source": _import_source(source, digest, path),
+                "sourceSha256": digest,
                 "output": str(output),
                 "report": str(path),
                 "sourceLanguage": options.get("source_language", "auto"),
                 "targetLanguage": options.get("target_language", ""),
                 "model": data.get("model", ""),
-                "reviewModel": data.get("review_model", ""),
+                "reviewModel": profile.get("review_model", data.get("review_model", "")),
                 "status": "done",
                 "finishedAt": int(path.stat().st_mtime * 1000),
                 "elapsedSeconds": data.get("elapsed_seconds", 0),
@@ -334,5 +393,5 @@ class TranslationLibrary:
             _clean(record, history=True)
         except (OSError, UnicodeError, ValueError, TypeError, FormaError):
             return False
-        self.add_history(record)
+        self.add_history(record, imported=True)
         return True

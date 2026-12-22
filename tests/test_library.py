@@ -178,6 +178,23 @@ def test_import_retains_missing_output_reference(tmp_path):
     assert library.list_history()[0]["output"] == str(tmp_path / "missing.pdf")
 
 
+@pytest.mark.parametrize("metadata", [
+    {"translation_profile": {"review_model": "editor"}},
+    {"review_model": "editor"},
+])
+def test_reimport_preserves_attempt_times_and_reviewed_counts(tmp_path, metadata):
+    library = TranslationLibrary(tmp_path / "library.sqlite3")
+    report = tmp_path / "translated.docx.forma.json"
+    report.write_text(json.dumps(report_data(**metadata)), encoding="utf-8")
+    assert library.import_report(report)
+    row = library.list_history()[0]
+    assert row["reviewModel"] == "editor"
+    reviewed = {**row, "startedAt": 1234, "finishedAt": 4321, "warningCount": 0}
+    library.add_history(reviewed)
+    assert library.import_report(report) and library.import_report(report)
+    assert library.list_history() == [reviewed]
+
+
 @pytest.mark.parametrize(
     "content",
     [

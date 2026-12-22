@@ -26,7 +26,7 @@ class OfflineProvider(TextProvider):
 
 CASES = [
     (".txt", 5, "Hello world 25 kW\r\n\r\nOther text.\r\n"),
-    (".md", 14, "---\ntitle: Protected metadata\n---\n# Hello world\n\nHello **world** 25 kW and `code()` [link](https://example.invalid).\n"),
+    (".md", 17, "---\ntitle: Protected metadata\n---\n# Hello world\n\nHello **world** 25 kW and `code()` [link](https://example.invalid).\n"),
     (".html", 7, '<!DOCTYPE html><html><head><meta charset="utf-8"><script>private_code()</script></head><body><p>Hello <b>world</b> 25 kW.</p></body></html>'),
 ]
 
@@ -111,6 +111,15 @@ def test_native_queue_review_and_restart(qapp, monkeypatch, tmp_path, suffix, pr
         settle(qapp, restored)
         assert restored.documents[0]["status"] == "done"
         assert restored.documents[0]["report"] == row["report"]
+        assert restored.segments == backend.segments and restored.segments
+        restored.setWorkspaceMode("review")
+        settle(qapp, restored)
+        restored.setWorkspaceMode("translation")
+        assert restored.segments == backend.segments
+        source.write_text("changed after translation")
+        restored._reload_review()
+        settle(qapp, restored)
+        assert not restored.segments
     finally:
         for instance in (backend, restored):
             if instance is not None:

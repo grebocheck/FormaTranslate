@@ -134,6 +134,7 @@ def test_subtitle_queue_review_and_restart(qapp, monkeypatch, tmp_path, suffix, 
         assert draft.count("\n") == 1 and "Привіт" in draft
         backend.updateReviewDraft(draft)
         assert backend.applyReviewEdit(), backend.reviewEditError
+        pump(qapp, lambda: not backend.reviewSaving)
         backend.exportReviewEdits()
         pump(qapp, lambda: not backend.reviewSaving)
         settle(qapp, backend)
@@ -146,6 +147,10 @@ def test_subtitle_queue_review_and_restart(qapp, monkeypatch, tmp_path, suffix, 
         restored = Backend()
         settle(qapp, restored)
         assert restored.documents[0]["status"] == "done" and restored.documents[0]["report"] == row["report"]
+        restored.selectWorkspaceDocument(row["id"])
+        settle(qapp, restored)
+        assert restored.segments[0]["source"] == "Hello world 25 kW.\nSecond caption line."
+        assert "Вітаю" in restored.segments[0]["translation"]
     finally:
         for instance in (backend, restored):
             if instance is not None:

@@ -157,6 +157,7 @@ def restore_history_completions(backend):
             backend._history, backend._history_cache = history, None
             backend._file_status.update(files, notify=False)
             backend._persist_queue()
+            backend._restore_selected_preview()
             backend.changed.emit()
 
     backend._launch(read, handler=receive)

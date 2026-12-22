@@ -11,7 +11,7 @@ from PySide6.QtCore import QPersistentModelIndex, QTimer
 from PySide6.QtTest import QSignalSpy
 from support import pump
 
-from forma.core.models import Cancelled, FormaError, Options, TranslationResult
+from forma.core.models import Cancelled, FormaError, Options, Segment, TranslationResult
 from forma.documents.ooxml import OfficeDocument
 from forma.persistence.files import available_output
 from forma.persistence.review_store import ReviewStore
@@ -105,7 +105,7 @@ def inspection_batch(factory, qapp, monkeypatch, tmp_path):
             state["peak"] = max(state["peak"], state["active"])
         try:
             assert release.wait(10), "Inspection must be released by its test"
-            return SimpleNamespace(segments=[])
+            return SimpleNamespace(segments=[Segment("test", "Paragraph", "Text")])
         finally:
             with lock:
                 state["active"] -= 1
@@ -556,6 +556,37 @@ def test_report_import_deduplicates_existing_history(factory, qapp, docx_file, t
     backend.importHistory()
     pump(qapp, lambda: not backend.historyLoading)
     assert [entry["id"] for entry in backend.historyEntries] == [identifier]
+
+
+def test_requeue_old_relative_report_never_uses_gui_working_directory(factory, qapp, tmp_path):
+    project = tmp_path / "project"
+    outputs = project / "results"
+    outputs.mkdir(parents=True)
+    source = project / "sample.txt"
+    source.write_text("Original document")
+    (tmp_path / "sample.txt").write_text("Unrelated document")
+    report = outputs / "sample.uk.txt.forma.json"
+    data = {"source": source.name, "output": "sample.uk.txt", "options": {}}
+    backend = factory()
+    backend.setOutputFolder(str(outputs))
+    for verified in (False, True):
+        if verified:
+            data["source_sha256"] = file_digest(source)
+        report.write_text(json.dumps(data))
+        backend.importHistory()
+        pump(qapp, lambda: not backend._threads)
+        entry = backend.historyEntries[0]
+        backend.requeueHistory(entry["id"])
+        pump(qapp, lambda: not backend._threads)
+        if not verified:
+            assert not entry["source"] and not backend.documents
+    assert backend.documents[0]["path"] == str(source)
+    backend.removeDocument(backend.documents[0]["id"])
+    source.write_text("Changed after import")
+    backend.requeueHistory(entry["id"])
+    pump(qapp, lambda: not backend._threads)
+    assert not backend.documents and not FakeEngine.calls
+    assert "змінився" in backend.message
 
 
 def test_catalog_uses_unsaved_endpoint_without_reusing_key_or_saving_preferences(

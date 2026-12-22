@@ -65,10 +65,10 @@ ColumnLayout {
             Layout.fillWidth: true; elide: Text.ElideRight; color: backend.reviewEditing ? Theme.accent : Theme.muted
         }
         PageControls.Action { text: ""; iconName: "chevron-left"; hint: qsTr("Попередній запис"); objectName: "reviewPreviousButton"; subtle: true; implicitWidth: 30; implicitHeight: 32; visible: !backend.reviewEditing; enabled: !shell.reviewLocked && shell.reviewEntryIndex > 0; onClicked: backend.stepReviewEntry(-1); Accessible.name: hint }
-        PageControls.Action { text: ""; iconName: "chevron-right"; hint: qsTr("Наступний запис"); objectName: "reviewNextButton"; subtle: true; implicitWidth: 30; implicitHeight: 32; visible: !backend.reviewEditing; enabled: !shell.reviewLocked && shell.reviewEntryIndex >= 0 && shell.reviewEntryIndex < backend.reviewEntries.length - 1; onClicked: backend.stepReviewEntry(1); Accessible.name: hint }
-        PageControls.Action { text: qsTr("Зберегти правку"); iconName: "check"; objectName: "reviewApplyButton"; primary: true; implicitHeight: 34; visible: backend.reviewEditing; enabled: !backend.reviewSaving; onClicked: backend.applyReviewEdit(); hint: qsTr("Зберегти правку в чернетці") + " (Ctrl+Enter)" }
+        PageControls.Action { text: ""; iconName: "chevron-right"; hint: qsTr("Наступний запис"); objectName: "reviewNextButton"; subtle: true; implicitWidth: 30; implicitHeight: 32; visible: !backend.reviewEditing; enabled: !shell.reviewLocked && shell.reviewEntryIndex >= 0 && shell.reviewEntryIndex < backend.reviewEntryCount - 1; onClicked: backend.stepReviewEntry(1); Accessible.name: hint }
+        PageControls.Action { text: backend.reviewSaving ? qsTr("Зберігаємо…") : qsTr("Зберегти правку"); iconName: "check"; objectName: "reviewApplyButton"; primary: true; implicitHeight: 34; visible: backend.reviewEditing; enabled: !backend.reviewSaving; onClicked: backend.applyReviewEdit(); hint: qsTr("Зберегти правку в чернетці") + " (Ctrl+Enter)" }
         PageControls.Action { text: page.width >= 700 ? qsTr("Скасувати") : ""; hint: qsTr("Скасувати"); Accessible.name: hint; iconName: "close"; objectName: "reviewCancelEditButton"; implicitHeight: 34; visible: backend.reviewEditing; enabled: !backend.reviewSaving; onClicked: backend.cancelReviewEdit() }
-        PageControls.Caption { text: qsTr("Правок: %1").arg(backend.reviewSummary.edited || 0); color: Theme.accent; visible: backend.reviewHasEdits && !backend.reviewEditing }
+        PageControls.Caption { text: qsTr("Правок: %1").arg(backend.reviewSummary.edited || 0); color: Theme.accent; visible: backend.reviewHasEdits && !!backend.reviewDocument.recovery && !backend.reviewEditing }
         PageControls.Action {
             text: backend.reviewSaving ? qsTr("Зберігаємо…") : backend.reviewDocument.recovery ? qsTr("Продовжити переклад") : qsTr("Зберегти копію")
             iconName: backend.reviewDocument.recovery ? "play" : "save"; objectName: "reviewExportButton"; primary: true; implicitHeight: 34
@@ -77,6 +77,12 @@ ColumnLayout {
             onClicked: backend.exportReviewEdits()
             hint: backend.reviewDocument.recovery ? qsTr("Перевірити правки й продовжити переклад цього документа") : qsTr("Створити виправлену копію. Попередній переклад залишиться без змін")
         }
+    }
+    PageControls.Caption {
+        objectName: "reviewDraftNote"
+        text: qsTr("Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.").arg(backend.reviewSummary.edited || 0)
+        visible: backend.reviewHasEdits && !backend.reviewDocument.recovery && !backend.reviewEditing
+        color: Theme.accent; Layout.fillWidth: true; wrapMode: Text.WordWrap
     }
     PageControls.Caption {
         text: backend.reviewDocument.recoveryReason || qsTr("Виправте проблемні фрагменти та продовжіть переклад. Готові фрагменти буде використано повторно.")
@@ -193,7 +199,7 @@ ColumnLayout {
                                 id: translationText
                                 objectName: card.selected ? "reviewTranslationText" : "reviewTranslation_" + card.modelData.id
                                 text: card.editing ? backend.reviewDraftText : card.entry.translation || ""
-                                readOnly: !card.editing; Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
+                                readOnly: !card.editing || backend.reviewSaving; Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
                                 Layout.preferredHeight: Math.max(card.editing ? 140 : 24, contentHeight + topPadding + bottomPadding)
                                 padding: 8; rightPadding: 8
                                 background: Rectangle { color: card.editing ? Theme.accentLight : Theme.surfaceMuted; radius: 5; border.color: card.editing ? Theme.accent : "transparent" }
