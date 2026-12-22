@@ -2,6 +2,14 @@
 
 Versions follow semantic versioning. Changes before 1.0 may evolve as document compatibility improves.
 
+## 0.19.0 — 2026-12-22
+
+- Start new OpenAI profiles on the Responses API with GPT-6 Luna for translation, GPT-6.1 Terra for editing and low reasoning effort. Add a stateless Responses adapter for direct PDF translation with BabelDOC.
+- Use Gemini 3.5 Flash-Lite with Gemini Helium for review on the regular Gemini preset. Keep Free Tier on Flash-Lite for both steps. Update Claude to Sonnet 5.6.
+- Share recommended parameters across the desktop and CLI. Restore a preset in the settings draft without changing saved values until confirmation. Preserve session-only key choices and clear typed credentials when the service changes.
+- Reject unfinished and ambiguous Responses output, count Claude schema failures and stop retries on explicit OpenAI quota exhaustion.
+- Protect Excel text used through intermediate formulas and named ranges. Exclude more hidden text from new Word and Excel requests, including conditional Word table styles and inherited Excel formats. Preserve local review of completed older reports.
+
 ## 0.18.0 — 2026-12-22
 
 - Keep document recovery scoped to the selected file. Pause quick translation during connection changes and run connection tests only after the requested save succeeds.

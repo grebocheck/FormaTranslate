@@ -23,7 +23,7 @@ Screenshots use synthetic documents and manually entered English–Ukrainian tra
 
 Get the ZIP for your platform from **[GitHub Releases](https://github.com/grebocheck/FormaTranslate/releases)** and **extract the entire archive**. Python and a `.env` file are not needed.
 
-Version **0.18.0** targets Linux x86-64 and the full Windows x86-64 candidate. The Windows build is tested under Wine and still needs native Windows validation. For Apple Silicon, the latest available [macOS build is 0.17.0](https://github.com/grebocheck/FormaTranslate/releases/tag/v0.17.0). It predates the new protections for hidden content and spreadsheet formulas. Use the current source if you need those fixes on macOS.
+Version **0.19.0** targets Linux x86-64 and the full Windows x86-64 candidate. The Windows build is tested under Wine and still needs native Windows validation. For Apple Silicon, the latest available [macOS build is 0.17.0](https://github.com/grebocheck/FormaTranslate/releases/tag/v0.17.0). It predates the new protections for hidden content and spreadsheet formulas. Use the current source if you need those fixes on macOS.
 
 - **Windows:** launch `Forma-windows-x86_64.exe` from the extracted folder. Candidate builds include `candidate` in the executable name. Keep `_internal` and all other files beside the executable when moving or updating it.
 - **Linux:** launch `Forma-linux-x86_64` from the extracted folder, keeping `_internal` and the other files together. If necessary, make it runnable with `chmod +x Forma-linux-x86_64`. The current Linux binary requires **glibc 2.43 or newer** (built on Ubuntu 26.04); use the source installation on older distributions.
@@ -31,7 +31,7 @@ Version **0.18.0** targets Linux x86-64 and the full Windows x86-64 candidate. T
 
 Dependencies load from the extracted application rather than unpacking on every startup. See each release's platform validation notes for the checks performed on its downloads.
 
-1. Open **Settings** and enter your API address, model and API key. The model list can be loaded from providers that support it, or entered manually.
+1. Open **Settings**, choose a provider, enter its API key if required and save. A new OpenAI connection uses the Responses API with GPT-6 Luna for translation and GPT-6.1 Terra for review. To update a saved preset, choose **Restore recommended settings**, check the draft and save. [Compare provider defaults](docs/PROVIDERS.md).
 2. Add DOCX, XLSX, PPTX, ODT, ODS, ODP, TXT, Markdown, HTML, SRT, WebVTT, EPUB or PDF files and select the source and target languages. **Translate** prepares scanned PDFs through OCR and continues automatically; additional PDF actions also allow preparation before translation.
 3. Translate, then switch the selected document to **Review**. The same document list stays visible in both modes.
 

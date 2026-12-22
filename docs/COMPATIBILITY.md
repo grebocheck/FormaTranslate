@@ -1,5 +1,13 @@
 # Document compatibility and release validation
 
+## 0.19.0 · Provider defaults and Office validation
+
+On Linux, all six built-in provider presets completed a synthetic DOCX translation, editorial pass and export using HTTP test doubles. The Free Tier timing delay was disabled for this document test. Separate tests cover pacing and quota errors. A real BabelDOC 0.7.1 worker translated a synthetic PDF through the local Responses test server. The second run made zero generation requests. These checks do not measure linguistic quality or account access.
+
+In LibreOffice Calc 26.2.7.3, five of eleven text-dependent spreadsheet calculations returned 0 instead of 18 with 0.18.0. After tracing inputs through intermediate formulas and names, all eleven matched their original values. A second workbook retained its twenty values and the total 57.5. Synthetic Word table headings hidden by conditional styles and six Excel values hidden by number formats were excluded from new requests. Some complex banding styles and dynamic ranges can exclude additional visible text. Check complex or unusual workbooks in their original editor.
+
+Completed 0.18.0 reports remain editable locally. A changed extraction profile prevents reuse of the old checkpoint and can require a fresh translation. Historical files and reports are not rewritten. See [release notes](https://github.com/grebocheck/FormaTranslate/releases/tag/v0.19.0) for platform-specific tests and limitations.
+
 ## 0.18.0 · Document protection and workflow checks
 
 The Linux checks before the version bump used synthetic documents and an offline provider. A DOCX cell with a decimal split across runs retained the approved value in the serialized file and in a reviewed copy. In a recalculated XLSX workbook, a conditional sum remained 18 after translation. Word hidden runs, a very hidden worksheet and a hidden HTML block in Markdown stayed outside the sample provider requests. The original hidden content remained in the output files.
