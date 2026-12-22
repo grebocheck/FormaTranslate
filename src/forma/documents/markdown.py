@@ -29,6 +29,7 @@ class _TagDescription(HTMLParser):
     def __init__(self, raw, *, strict):
         super().__init__(convert_charrefs=False)
         self.tag, self.strict = "", strict
+        self.events = []
         self.feed(raw)
 
     def handle_starttag(self, tag, attrs):
@@ -46,7 +47,9 @@ class _TagDescription(HTMLParser):
                 or (attributes.get("aria-hidden") or "").strip().lower() == "true"
                 or bool(_HIDDEN_STYLE.search(style))
             )
-            if tag in _HTML_PROTECTED or hidden:
+            protected = tag in _HTML_PROTECTED or hidden
+            self.events.append((tag, False, protected))
+            if protected:
                 self.tag = tag
             return
         attrs = dict(attrs)
@@ -56,6 +59,9 @@ class _TagDescription(HTMLParser):
     def handle_startendtag(self, tag, attrs):
         if self.strict and tag not in _VOID | {"svg", "math"}:
             self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag):
+        self.events.append((tag, True, False))
 
 
 class _RegionDone(Exception):
@@ -235,12 +241,12 @@ def _token_structure(token):
 
 
 class MarkdownDocument(SourceDocument):
-    extraction_profile = 14
+    extraction_profile = 17
 
     def __init__(self, path, *, extraction_profile=None, check_cancel=lambda: None):
-        if extraction_profile is not None and (type(extraction_profile) is not int or extraction_profile not in {6, 14}):
+        if extraction_profile is not None and (type(extraction_profile) is not int or extraction_profile not in {6, 14, 17}):
             raise ValueError("Unsupported Markdown extraction profile")
-        self.extraction_profile = 14 if extraction_profile is None else extraction_profile
+        self.extraction_profile = 17 if extraction_profile is None else extraction_profile
         super().__init__(path, extraction_profile=self.extraction_profile, check_cancel=check_cancel)
 
     def _analyze(self, text):
@@ -258,8 +264,26 @@ class MarkdownDocument(SourceDocument):
         used = {}
         spans, unmatched, frames, inline_protected = [], False, [], []
         html_regions, span_contexts = [], []
+        open_tags = {}
+
+        def record_html(raw, left, right):
+            # A protected container can open in a raw HTML block and close
+            # in a different block, with editable Markdown in between.
+            for tag, closing, hidden in _TagDescription(raw, strict=True).events:
+                stack = open_tags.setdefault(tag, [])
+                if not closing:
+                    stack.append(left if hidden else None)
+                elif stack:
+                    opening = stack.pop()
+                    if opening is not None:
+                        html_regions.append((opening, right))
+
         for token in tokens:
             self.check_cancel()
+            if self.extraction_profile == 17 and token.type == "html_block" and token.map:
+                start, end = token.map
+                record_html(token.content, line_offsets[start],
+                            line_offsets[end] if end < len(line_offsets) else len(text))
             if token.type != "inline" or token.map is None:
                 continue
             mapping, source_line = [], token.map[0]
@@ -285,6 +309,18 @@ class MarkdownDocument(SourceDocument):
                     mapping.append(None)  # Line endings are never an editable run.
             for start, end in token.meta.get("forma_html", ()):
                 positions = mapping[start:end]
+                if self.extraction_profile == 17:
+                    # Match actual Markdown HTML tokens only. Line separators have
+                    # no editable offset, but both tag boundaries can still map.
+                    # Literal closing tags inside inline code must not end a region.
+                    if not positions or positions[0] is None or positions[-1] is None:
+                        unmatched = True
+                        # Without reliable boundaries preserve the rest of the
+                        # block and any following prose the tag could contain.
+                        html_regions.append((line_offsets[token.map[0]], len(text)))
+                    else:
+                        record_html(token.content[start:end], positions[0], positions[-1] + 1)
+                    continue
                 if positions and all(position is not None for position in positions):
                     tag = _TagDescription(token.content[start:end], strict=self.extraction_profile == 14).tag
                     if tag:
@@ -312,6 +348,11 @@ class MarkdownDocument(SourceDocument):
                     line = bisect_right(line_offsets, left)
                     spans.append(EditableSpan(left, right, f"Line {line} · fragment {len(spans) + 1}"))
                     span_contexts.append(id(token))
+        for stack in open_tags.values():
+            for opening in stack:
+                if opening is not None:
+                    html_regions.append((opening, len(text)))
+                    unmatched = True
         merged_html = []
         for start, end in sorted(html_regions):
             if merged_html and start <= merged_html[-1][1]:
@@ -334,7 +375,8 @@ class MarkdownDocument(SourceDocument):
             self.issues.append(Issue("markdown_unmapped", "Деякі фрагменти Markdown не вдалося безпечно зіставити з джерелом. Їх залишено без перекладу.", severity="info"))
         signature = (tuple(_token_structure(token) for token in tokens),
                      tuple(text[start:end] for start, end in protected), tuple(_NEWLINE.findall(text)),
-                     tuple(text[start:end] for start, end in html_regions),
+                       tuple(text[start:end] for start, end in
+                             (merged_html if self.extraction_profile == 17 else html_regions)),
                      tuple(text[span.start:span.end] for span in spans
                            if not any(char.isalpha() for char in text[span.start:span.end])),
                      tuple(frames), tuple(inline_protected),

@@ -1,0 +1,6 @@
+{
+  "Прихований вміст Office виключено з перекладу та контексту.": "Verborgen Office-inhoud wordt uitgesloten van de vertaling en de context.",
+  "Заголовки таблиць XLSX збережено для сумісності зі структурованими посиланнями.": "XLSX-tabelkoppen blijven behouden zodat gestructureerde verwijzingen geldig blijven.",
+  "Текстові дані, від яких можуть залежати формули XLSX, збережено. Перевірте результати обчислень.": "Tekst waarvan XLSX-formules afhankelijk kunnen zijn, blijft behouden. Controleer de berekeningsresultaten.",
+  "Записаний текст Word не відповідає перевіреному перекладу.": "De tekst in het opgeslagen Word-bestand komt niet overeen met de gecontroleerde vertaling."
+}

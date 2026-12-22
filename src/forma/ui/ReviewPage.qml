@@ -11,7 +11,7 @@ ColumnLayout {
 
     function locationLabel(entry) {
         var label = entry.location || qsTr("Документ")
-        if (entry.id && entry.id.indexOf("word/document.xml#") === 0 && label.indexOf("document · ") === 0)
+        if (entry.id && /^(?:docx-v18:)?word\/document\.xml#/.test(entry.id) && label.indexOf("document · ") === 0)
             return qsTr("Документ") + label.substring("document".length)
         return label
     }

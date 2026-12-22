@@ -25,7 +25,7 @@ from forma.translation.recovery import (
 )
 
 SOURCE = (
-    'Visible prose <span style="display:none">Confidential prose 25</span> ends here.\n\n'
+    'Visible prose <span\n style="display:none">Confidential prose 25</span> ends here.\n\n'
     'Hello world 25.\n'
 )
 
@@ -34,7 +34,7 @@ class Provider(TextProvider):
     input_tokens = output_tokens = 0
 
 
-@pytest.fixture(params=[(".md", 6, 14), (".markdown", 6, 14), (".odt", 8, 15), (".odp", 10, 16)])
+@pytest.fixture(params=[(".md", 6, 17), (".markdown", 14, 17), (".odt", 8, 15), (".odp", 10, 16)])
 def document_case(request, tmp_path):
     suffix, legacy, current = request.param
     source = tmp_path / ("source" + suffix)
@@ -75,8 +75,8 @@ def test_current_extraction_does_not_reuse_legacy_work(tmp_path, monkeypatch, us
     assert provider.calls
     assert private not in json.dumps(provider.calls)
     if source.suffix in {".md", ".markdown"}:
-        assert all(item.id.startswith("text-v14:") for item in new.segments)
-        assert '<span style="display:none">Confidential prose 25</span>' in new.output.read_text()
+        assert all(item.id.startswith("text-v17:") for item in new.segments)
+        assert '<span\n style="display:none">Confidential prose 25</span>' in new.output.read_text()
     else:
         with ZipFile(new.output) as package:
             assert private.encode() in package.read("content.xml")

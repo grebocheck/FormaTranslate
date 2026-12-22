@@ -36,6 +36,7 @@ def _word_row(document, row):
                 paragraphs.append("".join(
                     node.text or "" for node in paragraph.iter(f"{{{W}}}t")
                     if _ancestor(node, "p") is paragraph
+                    and node not in document.hidden_nodes
                     and _ancestor(node, "tc") is cell
                     and not any(parent.tag == f"{{{W}}}del" for parent in node.iterancestors())
                 ))
@@ -160,6 +161,10 @@ def readable_context(document, segment) -> str:
         facts = {**full, "context": excerpt(full["context"], 1400),
                  "neighbors": [excerpt(text, 700) for text in full["neighbors"]]}
         return _packed(full, facts)
+    if document.extraction_profile == 19:
+        # Do not rebuild raw neighbors or formulas from excluded sheet data.
+        # The identity separately binds the full workbook context by digest.
+        return _packed(segment.context, segment.context)
     if document.extraction_profile == 4:
         return _packed(document.presentation_contexts[segment.id], json.loads(segment.context))
     if document.path.suffix.lower() == ".docx":

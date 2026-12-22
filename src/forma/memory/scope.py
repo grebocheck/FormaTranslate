@@ -44,9 +44,11 @@ def _outline(properties):
     return int(value) if value in {str(i) for i in range(10)} else 9
 
 
-def _paragraph_text(paragraph):
+def _paragraph_text(paragraph, hidden_nodes):
     values = []
     for node in paragraph.iter():
+        if node in hidden_nodes:
+            continue
         if next(node.iterancestors(f"{{{W}}}p"), None) is not paragraph:
             continue
         if any(parent.tag == f"{{{W}}}del" for parent in node.iterancestors()):
@@ -157,7 +159,7 @@ def word_scope(document, segment):
         title_node = None
         for paragraph in outside_tables:
             level, kind = roles[paragraph]
-            if not _paragraph_text(paragraph).strip():
+            if not _paragraph_text(paragraph, document.hidden_nodes).strip():
                 continue
             if kind:
                 title_node = paragraph
@@ -172,18 +174,18 @@ def word_scope(document, segment):
                 if kind == "title" and seen_title or not kind and level is not None and level < 9:
                     break
                 if kind:
-                    text = _paragraph_text(paragraph)
+                    text = _paragraph_text(paragraph, document.hidden_nodes)
                     if text.strip():
                         anchors[paragraph] = kind, text
                         seen_title |= kind == "title"
         else:
-            title_node = next((paragraph for paragraph in outside_tables or paragraphs if _paragraph_text(paragraph).strip()), None)
+            title_node = next((paragraph for paragraph in outside_tables or paragraphs if _paragraph_text(paragraph, document.hidden_nodes).strip()), None)
             if title_node is not None and roles[title_node][0] is not None and roles[title_node][0] < 9:
                 # An outline heading scopes its own section. Promoting it to
                 # a global lead would invalidate independent sibling sections.
                 title_node = None
             if title_node is not None:
-                anchors[title_node] = "lead", _paragraph_text(title_node)
+                anchors[title_node] = "lead", _paragraph_text(title_node, document.hidden_nodes)
         bindings = {}
         title = _anchor_scope(list(anchors.values()), anchor_kind, bindings)
         headings, all_headings, scopes = [], [], {}
@@ -191,7 +193,7 @@ def word_scope(document, segment):
         for paragraph in paragraphs:
             level, is_title = roles[paragraph]
             nested = any(parent.tag in {f"{{{W}}}tc", f"{{{W}}}p"} for parent in paragraph.iterancestors())
-            text = _paragraph_text(paragraph)
+            text = _paragraph_text(paragraph, document.hidden_nodes)
             if paragraph in anchors:
                 # Normal cover blocks have only a handful of anchors. Keep a
                 # very large metadata block fully bound, including self, rather

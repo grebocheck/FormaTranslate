@@ -159,9 +159,9 @@ def _metadata(data, fingerprint):
         raise ValueError
     # Old indexed extractions could expose hidden HTML spans or ODF layers.
     # Keep diagnostics readable without submitting that surface to a provider.
-    retired_extraction = raw["extraction_profile"] == {
-        ".md": 6, ".markdown": 6, ".odt": 8, ".odp": 10,
-    }.get(Path(data["source"]).suffix.lower())
+    retired_extraction = raw["extraction_profile"] in {
+        ".md": {6, 14}, ".markdown": {6, 14}, ".odt": {8}, ".odp": {10},
+    }.get(Path(data["source"]).suffix.lower(), ())
     return options, {
         **raw, "requested_options": asdict(requested), "report_fingerprint": fingerprint,
         "source": data["source"], "original_source": preparation.get("original_source", data["source"]),
@@ -309,7 +309,9 @@ def save_recovery_edits(report, edits, *, expected_report_fingerprint):
         preparation = result.preparation
         if preparation and file_digest(Path(preparation["original_source"])) != preparation["original_source_sha256"]:
             raise FormaError(_CHANGED_ERROR)
-        document = open_document(source, extraction_profile=meta["extraction_profile"])
+        # Never project a superseded Office profile onto a fresh run. An old
+        # report can be viewed, but edits require the same current surface.
+        document = open_document(source)
         report_segments = {segment.id: segment for segment in result.segments}
         if set(edits) - report_segments.keys():
             raise ValueError

@@ -163,9 +163,15 @@ def _verify(source, output, report, expected_report_fingerprint=None) -> _Verifi
         for field, actual in (("source_sha256", source_hash), ("output_sha256", output_hash)):
             if field in metadata and metadata[field] != actual:
                 raise FormaError(_MISMATCH)
-        original = OfficeDocument(source, extraction_profile=previous.extraction_profile)
+        # Legacy reports stay locally editable, but their hidden runs cannot
+        # become candidates for future provider requests.
+        original = OfficeDocument(source)
+        if original.extraction_profile == 18 and previous.extraction_profile != 18:
+            raise FormaError(_MISMATCH)
+        if original.extraction_profile != previous.extraction_profile:
+            original = OfficeDocument(source, extraction_profile=previous.extraction_profile)
         current = OfficeDocument(output, extraction_profile=previous.extraction_profile)
-        if previous.extraction_profile == 3 and (
+        if previous.extraction_profile in {3, 18} and (
             original.chart_labels is None or not original.chart_labels.compatible_layout(current.chart_labels)
         ):
             raise FormaError(_MISMATCH)

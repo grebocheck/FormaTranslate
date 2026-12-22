@@ -137,7 +137,7 @@ Protected HTML body
     source = tmp_path / "source.md"
     source.write_bytes(codecs.BOM_UTF8 + original.replace("\n", "\r\n").encode())
     document = MarkdownDocument(source)
-    assert document.extraction_profile == 14
+    assert document.extraction_profile == 17
     visible = " ".join(segment.plain for segment in document.segments)
     for excluded in ("Protected", "Image label", "Image title", "Link title", "Reference title", "user.get", "HOME", "VAR", "Ref", "https://"):
         assert excluded not in visible
@@ -250,7 +250,7 @@ def test_markdown_inline_hidden_attributes_preserve_protected_text_and_export(tm
     original = f'Hello <span {attributes}>hiddenCanary <em>nestedCanary</em></span> world\r\n'
     source.write_bytes(original.encode())
     document = MarkdownDocument(source)
-    assert document.extraction_profile == 14
+    assert document.extraction_profile == 17
     assert [segment.plain for segment in document.segments] == ["Hello", "world"]
     assert "Canary" not in document.comparison_text()
     assert "Canary" not in " ".join(segment.context for segment in document.segments)
@@ -284,12 +284,12 @@ def test_markdown_legacy_profile_keeps_its_spans_and_handles_empty_translate_att
     assert [segment.plain for segment in legacy.segments] == ["Hello", "hiddenCanary", "ordinary text", "world."]
     assert [segment.plain for segment in current.segments] == ["Hello", "ordinary text", "world."]
     assert all(segment.id.startswith("text-v6:") for segment in legacy.segments)
-    assert all(segment.id.startswith("text-v14:") for segment in current.segments)
+    assert all(segment.id.startswith("text-v17:") for segment in current.segments)
     output = tmp_path / "legacy.md"
     legacy.write({segment.id: segment.source.replace("Hello", "Вітаю") for segment in legacy.segments}, output)
     assert output.read_text() == original.replace("Hello", "Вітаю")
     assert legacy.structure_signature() == MarkdownDocument(output, extraction_profile=6).structure_signature()
-    assert legacy.extraction_profile == 6 and MarkdownDocument(source).extraction_profile == 14
+    assert legacy.extraction_profile == 6 and MarkdownDocument(source).extraction_profile == 17
 
 
 def test_text_invalid_unicode_and_expansion_are_rejected_before_reparse(tmp_path, monkeypatch):
@@ -344,8 +344,8 @@ def test_markdown_provider_payloads_include_only_final_extracted_surface(tmp_pat
                       'Hello **world** 25 kW, `private_code()` and '
                       '[label](https://private-destination.invalid/secret "private_link_title").\n'
                       'Visible {{ private_template_expression }} and '
-                      '<code>private_html_code</code> ordinary text.\n'
-                      'Shown <span style="display:none">hiddenStyleCanary</span> and '
+                      '<code\n title="sample">private_html_code</code> ordinary text.\n'
+                      'Shown <span\n title="A"\n style="display:none">hiddenStyleCanary</span> and '
                       '<span aria-hidden="true">hiddenAriaCanary</span> with '
                       '<span inert>inertCanary</span> visible prose.\n'
                       '![private_image_alt](private-image.png)\n\n'
@@ -370,8 +370,36 @@ def test_markdown_provider_payloads_include_only_final_extracted_surface(tmp_pat
                      "private_template_expression", "private_html_code", "private_image_alt",
                      "private-image", "private_fenced_code", "hiddenStyleCanary", "hiddenAriaCanary", "inertCanary"):
         assert excluded not in requests
+        assert excluded not in result.report.read_text()
     assert "25 kW" in requests
     for protected in ("private_code()", "private_front_matter", "private_template_expression",
                       "private_html_code", "https://private-destination.invalid/secret",
                       "private_fenced_code()", "hiddenStyleCanary", "hiddenAriaCanary", "inertCanary"):
         assert protected in result.output.read_text()
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_multiline_html_uses_markdown_tag_boundaries(tmp_path, newline):
+    path = tmp_path / "article.md"
+    hidden = ('<span\n hidden>hiddenText `</span>`'
+              + ' extraHidden <span>nested</span></span>').replace("\n", newline)
+    path.write_bytes(f"Hello {hidden} world{newline}".encode())
+    document = MarkdownDocument(path)
+    assert [segment.plain for segment in document.segments] == ["Hello", "world"]
+    assert all("hiddenText" not in segment.context for segment in document.segments)
+    output = tmp_path / "out.md"
+    document.write({s.id: s.source.replace("Hello", "Вітаю") for s in document.segments}, output)
+    assert output.read_bytes() == path.read_bytes().replace(b"Hello", "Вітаю".encode())
+
+
+@pytest.mark.parametrize("tag", ["div", "span", "code"])
+def test_protected_html_spans_multiple_markdown_blocks(tmp_path, tag):
+    path = tmp_path / "article.md"
+    attrs = "" if tag == "code" else "\n hidden"
+    raw = f"Before\n\n<{tag}{attrs}>\n\nPRIVATE **words**\n\n</{tag}>\n\nAfter"
+    path.write_text(raw)
+    document = MarkdownDocument(path)
+    assert [item.plain for item in document.segments] == ["Before", "After"]
+    output = tmp_path / "output.md"
+    document.write({s.id: s.source.replace("Before", "До") for s in document.segments}, output)
+    assert output.read_text() == raw.replace("Before", "До")

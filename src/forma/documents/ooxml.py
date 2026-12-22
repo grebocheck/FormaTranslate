@@ -135,7 +135,11 @@ class OfficeDocument:
             raise ValueError("Unsupported document extraction profile")
         # DOCX profile 2 was historically treated as profile 1. Preserve that
         # legacy projection; all newly registered adapters use their own profile.
-        self.extraction_profile = 4 if suffix == ".pptx" else ((extraction_profile or 2) if suffix == ".xlsx" else (3 if extraction_profile in {None, 3} else 1))
+        self.extraction_profile = extraction_profile or {".pptx": 4, ".xlsx": 2, ".docx": 3}[suffix]
+        if suffix == ".docx" and self.extraction_profile == 2:
+            self.extraction_profile = 1
+        self._protect_office = extraction_profile in {None, 18, 19}
+        self.hidden_nodes = set()
         self.chart_labels = None
         try:
             with ZipFile(self.path) as archive:
@@ -212,8 +216,10 @@ class OfficeDocument:
         if any(start == 0 and end == len(plain) for start, end, _ in immutable_spans(plain)):
             return
         sid = f"{part}#{len(self.segments)}"
-        if self.extraction_profile == 2:
-            sid = "xlsx-v2:" + sid
+        if self.extraction_profile in {2, 19}:
+            sid = f"xlsx-v{self.extraction_profile}:" + sid
+        elif self.extraction_profile == 18:
+            sid = "docx-v18:" + sid
         elif self.extraction_profile == 4:
             sid = "pptx-v4:" + sid
         self.segments.append(Segment(sid, location, source, context))
@@ -229,23 +235,33 @@ class OfficeDocument:
                 raise FormaError("У DOCX відсутня основна частина документа.")
             chart_data_labels = False
             chart_parts = []
+            word_parts = [
+                part for part in self.parts
+                if re.fullmatch(r"word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml", part)
+            ]
+            if self._protect_office:
+                from forma.documents.word_protection import hidden_nodes
+
+                self.hidden_nodes = hidden_nodes(self, word_parts)
+                if self.hidden_nodes:
+                    self.extraction_profile = 18
+                    self._hidden_content_issue()
+            word_parts = set(word_parts)
             for part in self.parts:
-                if re.fullmatch(
-                    r"word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml", part
-                ):
+                if part in word_parts:
                     self._word(part)
                 elif re.fullmatch(r"word/(charts|diagrams)/[^/]+\.xml", part):
                     self._drawing(part)
                     if part.startswith("word/charts/"):
                         chart_parts.append(part)
-                        if self.extraction_profile != 3 and self._chart_data_labels(part):
+                        if self.extraction_profile == 1 and self._chart_data_labels(part):
                             chart_data_labels = True
-            if self.extraction_profile == 3:
+            if self.extraction_profile in {3, 18}:
                 from forma.documents.charts import ChartLabels
 
                 self.chart_labels = ChartLabels(self, chart_parts)
                 chart_data_labels = self.chart_labels.unsupported
-                if not self.chart_labels.groups:
+                if not self.chart_labels.groups and self.extraction_profile == 3:
                     # Keep legacy checkpoints/identities for documents whose
                     # translatable surface did not expand.
                     self.extraction_profile = 1
@@ -300,6 +316,13 @@ class OfficeDocument:
                 return True
         return False
 
+    def _hidden_content_issue(self):
+        self.issues.append(Issue(
+            "office_hidden_preserved",
+            "Прихований вміст Office виключено з перекладу та контексту.",
+            severity="info",
+        ))
+
     def _word(self, part: str) -> None:
         tree = self._tree(part)
         if etree.QName(tree.getroot()).namespace != W:
@@ -351,6 +374,9 @@ class OfficeDocument:
                 if node is paragraph or nearest is not paragraph:
                     continue
                 if node.tag == f"{{{W}}}t":
+                    if node in self.hidden_nodes:
+                        markers.append(node)
+                        continue
                     if node in protected or any(
                         a.tag == f"{{{W}}}del"
                         or (
@@ -377,8 +403,7 @@ class OfficeDocument:
             )
         self._drawing(part)
 
-    @staticmethod
-    def _word_table_contexts(tree: etree._ElementTree) -> dict:
+    def _word_table_contexts(self, tree: etree._ElementTree) -> dict:
         contexts = {}
         for table in tree.iter(f"{{{W}}}tbl"):
             rows = [
@@ -400,6 +425,7 @@ class OfficeDocument:
                             n.text or ""
                             for n in paragraph.iter(f"{{{W}}}t")
                             if next(n.iterancestors(f"{{{W}}}tc"), None) is cell
+                            and n not in self.hidden_nodes
                             and next(n.iterancestors(f"{{{W}}}p"), None) is paragraph
                             and not any(a.tag == f"{{{W}}}del" for a in n.iterancestors())
                         )
@@ -419,7 +445,8 @@ class OfficeDocument:
 
     def _drawing(self, part: str) -> None:
         for index, paragraph in enumerate(self._tree(part).iter(f"{{{A}}}p"), 1):
-            self._add(part, f"{Path(part).stem} · напис {index}", list(paragraph.iter(f"{{{A}}}t")))
+            self._add(part, f"{Path(part).stem} · напис {index}",
+                      [node for node in paragraph.iter(f"{{{A}}}t") if node not in self.hidden_nodes])
 
     def _excel(self) -> None:
         if "xl/workbook.xml" not in self.parts:
@@ -430,6 +457,21 @@ class OfficeDocument:
                 "Strict OOXML поки не підтримується. Збережіть копію як звичайний XLSX."
             )
         sheet_names = self._sheet_names(workbook)
+        sheets = [
+            part for part in self.parts
+            if part in sheet_names or re.fullmatch(r"xl/worksheets/sheet\d+\.xml", part)
+        ]
+        protection = None
+        if self._protect_office:
+            from forma.documents.xlsx_protection import WorkbookProtection
+
+            protection = WorkbookProtection(self, workbook, sheet_names, sheets)
+            if protection.active:
+                self.extraction_profile = 19
+                if protection.has_hidden:
+                    self._hidden_content_issue()
+                self.issues.extend(protection.issues)
+        per_cell = self.extraction_profile in {2, 19}
         shared_part = "xl/sharedStrings.xml"
         shared_items = (
             list(self._tree(shared_part).iter(f"{{{S}}}si")) if shared_part in self.parts else []
@@ -441,15 +483,19 @@ class OfficeDocument:
         shared_locations: dict[int, list[str]] = {}
         shared_contexts: dict[int, dict[str, list[str]]] = {}
         comment_sheets: dict[str, str] = {}
-        for part in self.parts:
-            if part in sheet_names or re.fullmatch(r"xl/worksheets/sheet\d+\.xml", part):
+        comment_owners = {}
+        for part in sheets:
+            if not protection or part not in protection.hidden_parts:
                 tree = self._tree(part)
                 name = sheet_names.get(part, Path(part).stem)
                 for comment_part in self._related_parts(part, "comments"):
                     comment_sheets[comment_part] = name
-                contexts = self._sheet_contexts(tree, name, shared_values)
+                    comment_owners[comment_part] = part
+                contexts = self._sheet_contexts(
+                    tree, name, shared_values, protection.excluded if protection else ()
+                )
                 for cell in tree.iter(f"{{{S}}}c"):
-                    if cell.find(f"{{{S}}}f") is not None:
+                    if cell not in contexts:
                         continue
                     address = f"{name}!{cell.get('r', '?')}"
                     if cell.get("t") == "inlineStr":
@@ -460,12 +506,12 @@ class OfficeDocument:
                                 address,
                                 self._spreadsheet_text_nodes(inline),
                                 context=contexts[cell],
-                                cell=cell if self.extraction_profile == 2 else None,
-                                worksheet_part=part if self.extraction_profile == 2 else None,
+                                cell=cell if per_cell else None,
+                                worksheet_part=part if per_cell else None,
                             )
                     elif cell.get("t") == "s":
                         index = self._shared_index(cell, shared_values)
-                        if self.extraction_profile == 2:
+                        if per_cell:
                             self._add(
                                 shared_part,
                                 address,
@@ -494,6 +540,8 @@ class OfficeDocument:
                     original_shared_index=index,
                 )
         for part in self.parts:
+            if protection and part in protection.hidden_parts:
+                continue
             if re.fullmatch(r"xl/(drawings|charts)/[^/]+\.xml", part):
                 self._drawing(part)
             elif part in comment_sheets or re.fullmatch(
@@ -501,6 +549,8 @@ class OfficeDocument:
             ):
                 for comment in self._tree(part).iter(f"{{{S}}}comment"):
                     address = comment.get("ref", "")
+                    if protection and protection.hidden_comment(comment_owners.get(part), address):
+                        continue
                     sheet = comment_sheets.get(part, "")
                     self._add(
                         part,
@@ -578,11 +628,15 @@ class OfficeDocument:
         return index
 
     def _sheet_contexts(
-        self, tree: etree._ElementTree, name: str, shared_values: list[str]
+        self, tree: etree._ElementTree, name: str, shared_values: list[str], excluded=()
     ) -> dict:
         rows, columns, displays = {}, {}, {}
         coordinates = {}
         for cell in tree.iter(f"{{{S}}}c"):
+            if cell in excluded or (
+                self.extraction_profile == 19 and cell.find(f"{{{S}}}f") is not None
+            ):
+                continue
             address = cell.get("r", "")
             match = re.fullmatch(r"([A-Z]+)([1-9]\d*)", address)
             if cell.get("t") == "s":
@@ -611,7 +665,7 @@ class OfficeDocument:
         for cell in tree.iter(f"{{{S}}}c"):
             # Numeric/formula cells provide useful context but are never translation targets.
             # Avoid materializing a context string for every value in a large numeric workbook.
-            if cell.get("t") not in {"inlineStr", "s"} or cell.find(f"{{{S}}}f") is not None:
+            if cell not in displays or cell.get("t") not in {"inlineStr", "s"} or cell.find(f"{{{S}}}f") is not None:
                 continue
             lines = [f"Worksheet: {name}; cell {cell.get('r', '?')}"]
             if cell in coordinates:
@@ -720,17 +774,9 @@ class OfficeDocument:
                 if text != (node.text or ""):
                     replace_text(editable(target.part, node), text)
         if decimal_comma_to_point and self.path.suffix.lower() == ".docx":
-            # Numeric-only table cells are not language-model segments. Localize their display
-            # explicitly for a known decimal-comma source; never reinterpret XLSX numbers.
-            numeric_cell = re.compile(r"^\s*\(?[+−-]?(?:\d|[ \u00a0\u202f])+[,]\d+(?:\s*%)?\)?\s*$")
-            for part, tree in self.trees.items():
-                for node in tree.iter(f"{{{W}}}t"):
-                    text = node.text or ""
-                    if (
-                        numeric_cell.fullmatch(text)
-                        and next(node.iterancestors(f"{{{W}}}tc"), None) is not None
-                    ):
-                        editable(part, node).text = text.replace(",", ".")
+            from forma.documents.word_protection import localize_numeric_cells
+
+            localize_numeric_cells(self, editable)
         chart_workbooks = self.chart_labels.write_workbooks(chart_replacements) if self.chart_labels else {}
         output.parent.mkdir(parents=True, exist_ok=True)
         fd, name = tempfile.mkstemp(prefix=".forma-", dir=output.parent)
@@ -760,6 +806,11 @@ class OfficeDocument:
                 archive.close()
                 stream.flush()
                 os.fsync(stream.fileno())
+            if staged and self.path.suffix.lower() == ".docx":
+                from forma.documents.word_protection import verify_word_xml
+
+                with ZipFile(temporary) as saved:
+                    verify_word_xml(self, staged, parsed, saved)
             self.parts.check()
             os.link(temporary, output)
         finally:

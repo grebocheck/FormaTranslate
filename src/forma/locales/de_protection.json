@@ -1,0 +1,6 @@
+{
+  "Прихований вміст Office виключено з перекладу та контексту.": "Ausgeblendete Office-Inhalte sind von Übersetzung und Kontext ausgeschlossen.",
+  "Заголовки таблиць XLSX збережено для сумісності зі структурованими посиланнями.": "XLSX-Tabellenüberschriften bleiben erhalten, damit strukturierte Verweise gültig bleiben.",
+  "Текстові дані, від яких можуть залежати формули XLSX, збережено. Перевірте результати обчислень.": "Text, von dem XLSX-Formeln abhängen können, bleibt erhalten. Prüfen Sie die Berechnungsergebnisse.",
+  "Записаний текст Word не відповідає перевіреному перекладу.": "Der in Word gespeicherte Text stimmt nicht mit der geprüften Übersetzung überein."
+}
