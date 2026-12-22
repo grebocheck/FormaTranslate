@@ -473,7 +473,10 @@ class Backend(
 
     @Property(bool, notify=changed)
     def canAddDocuments(self):
-        return not self._closing and (not self._busy or self._translation_active)
+        return not self._closing and (
+            not self._busy
+            or (self._translation_active and self._queue is not None and self._queue.allow_additions)
+        )
 
     @Property("QVariantList", notify=changed)
     def historyEntries(self):

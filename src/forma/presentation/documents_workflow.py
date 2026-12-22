@@ -403,7 +403,9 @@ class DocumentWorkflow:
             if recovery_checkpoint:
                 document["recoveryCheckpoint"] = recovery_checkpoint
                 document["diagnosticReport"] = diagnostic
-        self._queue = DocumentQueue(pending)
+        # A recovery checkpoint and its captured options belong to one document.
+        # Earlier inspections can still finish while the recovery worker is running.
+        self._queue = DocumentQueue(pending, allow_additions=not recovery_checkpoint)
         queue = self._queue
         self._persist_queue()
         self._reload_review()
@@ -573,6 +575,7 @@ class DocumentWorkflow:
                 if (
                     self._translation_active
                     and self._queue
+                    and self._queue.allow_additions
                     and not self._control.cancelled.is_set()
                 ):
                     self._prepare_run(doc)

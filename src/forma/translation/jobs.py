@@ -46,10 +46,15 @@ class DocumentJob:
 class DocumentQueue:
     """Atomic handoff between the GUI and scheduler; claimed files cannot be removed."""
 
-    def __init__(self, documents=()):
+    def __init__(self, documents=(), *, allow_additions=True):
         self._lock = threading.Lock()
         self._pending = [dict(d) for d in documents]
+        self._allow_additions = allow_additions
         self._closed = False
+
+    @property
+    def allow_additions(self):
+        return self._allow_additions
 
     def snapshot(self):
         with self._lock:
@@ -57,7 +62,9 @@ class DocumentQueue:
 
     def add(self, document):
         with self._lock:
-            if self._closed or any(d["id"] == document["id"] for d in self._pending):
+            if not self._allow_additions or self._closed or any(
+                d["id"] == document["id"] for d in self._pending
+            ):
                 return False
             self._pending.append(dict(document))
             return True

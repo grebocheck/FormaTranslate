@@ -1,6 +1,7 @@
 """A failed Office translation can be corrected without discarding paid work."""
 
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -203,3 +204,55 @@ def test_recovery_draft_restores_but_changed_source_cannot_resume(qapp, failed_t
         restored._finished()
         restored.cancelReviewEdit()
         pump(qapp, lambda: not restored._threads)
+
+
+@pytest.mark.parametrize("finish_before_recovery", [True, False])
+def test_recovery_keeps_unrelated_inspection_out_of_its_queue(
+    qapp, failed_translation, monkeypatch, tmp_path, finish_before_recovery
+):
+    from forma.presentation import documents_workflow
+
+    backend, first, provider, _ = failed_translation
+    backend.selectReviewDocument("failed")
+    pump(qapp, lambda: not backend._threads)
+    backend.beginReviewEdit()
+    backend.updateReviewDraft("Pressure 20 bar")
+    assert backend.applyReviewEdit()
+    pump(qapp, lambda: not backend.reviewSaving)
+    extra = tmp_path / "extra.txt"
+    extra.write_text("Unrelated document", encoding="utf-8")
+    inspect_gate, translate_gate = threading.Event(), threading.Event()
+    open_document = documents_workflow.open_document
+    translate = TranslationEngine.translate
+
+    def inspect(path, *args, **kwargs):
+        if path == extra:
+            assert inspect_gate.wait(10)
+        return open_document(path, *args, **kwargs)
+
+    def resume(self, source, *args, **kwargs):
+        if source == first:
+            assert translate_gate.wait(10)
+        return translate(self, source, *args, **kwargs)
+
+    monkeypatch.setattr(documents_workflow, "open_document", inspect)
+    monkeypatch.setattr(TranslationEngine, "translate", resume)
+    try:
+        backend.addFiles([extra.as_uri()])
+        if finish_before_recovery:
+            inspect_gate.set()
+            pump(qapp, lambda: backend.documents[1]["status"] == "ready")
+        backend.exportReviewEdits()
+        pump(qapp, lambda: backend.translating)
+        assert not backend.canAddDocuments
+        inspect_gate.set()
+        pump(qapp, lambda: backend.documents[1]["status"] != "loading")
+        assert backend.documents[1]["status"] == "ready"
+        assert not backend.documents[1].get("runId")
+    finally:
+        inspect_gate.set()
+        translate_gate.set()
+        pump(qapp, lambda: not backend._threads)
+    assert backend.canAddDocuments
+    assert [d["status"] for d in backend.documents] == ["done", "ready"]
+    assert not provider.calls
