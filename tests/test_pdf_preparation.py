@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,7 @@ from support import FakeProvider, local_settings
 
 import forma.documents.pdf as pdf_module
 import forma.translation.preparation as preparation
-from forma.core.models import Cancelled, FormaError, Options, TranslationFailure, TranslationResult
+from forma.core.models import Cancelled, FormaError, Options, TranslationFailure
 from forma.documents.editor import export_reviewed_copy
 from forma.documents.review import load_report, parse_report_data
 from forma.memory.store import TranslationMemory
@@ -163,6 +164,49 @@ def test_project_snapshot_is_captured_before_ocr_and_used_for_the_docx(
     assert all(payload["glossary"] == result.effective_glossary for _, payload in provider.calls)
     assert engine.memory_run.snapshot.project_id == project.id
     assert options.memory_project_id == project.id
+
+
+@pytest.mark.parametrize("use_memory", [False, True])
+def test_ocr_only_reports_completion_after_publishing_bound_artifacts(
+    monkeypatch, scanned_pdf, docx_file, tmp_path, use_memory,
+):
+    from forma.translation import reports
+
+    fake_converter(monkeypatch, docx_file, warnings=("low_ocr_confidence",))
+    settings = local_settings().with_overrides(scan_provider="forma")
+    project_id = TranslationMemory().create_project("Docs", "en", "uk").id if use_memory else ""
+    options = Options(source_language="en", memory_project_id=project_id, auto_glossary=False)
+    events, publications = [], []
+    folder = tmp_path / "out"
+    publish = reports.publish_artifacts
+
+    def checked_publish(artifacts):
+        report = next(path for path in artifacts if path.suffix == ".json")
+        payload = json.loads(artifacts[report])
+        assert payload["preparation"]["original_source_sha256"] == digest(scanned_pdf)
+        assert "ocr_low_confidence" in {item["code"] for item in payload["issues"]}
+        assert len(artifacts) == 3 and 100 not in events
+        publications.append(report)
+        if len(publications) == 1:
+            raise OSError("Disk full")
+        publish(artifacts)
+
+    def progress(percent, _):
+        events.append(percent)
+        if percent == 100:
+            assert load_report(publications[-1])[0].preparation["kind"] == "ocr"
+
+    monkeypatch.setattr(reports, "publish_artifacts", checked_publish)
+    with pytest.raises(OSError, match="Disk full"):
+        TranslationEngine(settings, provider=FakeProvider()).translate(scanned_pdf, folder, options, progress)
+    assert 100 not in events and not list(folder.glob("*.forma.*"))
+    assert [path.name for path in folder.glob("*.docx")] == ["scan.ocr.docx"]
+    provider = FakeProvider()
+    events.clear()
+    result = TranslationEngine(settings, provider=provider).translate(scanned_pdf, folder, options, progress)
+    assert not provider.calls and result.preparation["reused"]
+    assert len(publications) == 2 and events.count(100) == 1 and events[-1] == 100
+    assert events == sorted(events)
 
 
 def test_interrupted_scan_reuses_durable_ocr_and_paid_office_checkpoint(
@@ -330,30 +374,75 @@ def test_relative_cli_paths_produce_a_report_that_can_be_reopened(
 
 
 def test_text_pdf_uses_frozen_project_glossary_without_disabling_project(
-    monkeypatch, pdf_file, tmp_path,
+    monkeypatch, tmp_path,
 ):
+    from reportlab.pdfgen.canvas import Canvas
+
+    pdf_file = tmp_path / "short.pdf"
+    canvas = Canvas(str(pdf_file))
+    canvas.drawString(30, 600, "Heat meter")
+    canvas.save()
     memory = TranslationMemory()
     project = memory.create_project("Series", "en", "uk", {"meter": "лічильник"})
     options = Options(source_language="en", memory_project_id=project.id, glossary={"stale": "old"})
-    seen = []
+    inspected = []
+    inspect_pdf = pdf_module.inspect_pdf
 
-    def translate(source, folder, effective, *_):
-        seen.append(effective)
-        folder.mkdir(parents=True)
-        output = folder / "translated.pdf"
-        shutil.copyfile(source, output)
-        return TranslationResult(source, output, [], {}, [], engine="babeldoc")
+    def inspect(path, *args):
+        inspected.append(path)
+        return inspect_pdf(path, *args)
 
-    monkeypatch.setattr(pdf_module, "translate_pdf", translate)
+    def run(arguments, *_):
+        config_path = Path(arguments[arguments.index("--config") + 1])
+        config = tomllib.loads(config_path.read_text(encoding="utf-8"))["babeldoc"]
+        assert "meter,лічильник" in Path(config["glossary-files"]).read_text(encoding="utf-8")
+        assert config["no-auto-extract-glossary"]
+        shutil.copyfile(pdf_file, Path(config["output"]) / "translated.mono.pdf")
+
+    monkeypatch.setattr(pdf_module, "inspect_pdf", inspect)
+    monkeypatch.setattr(pdf_module, "find_babeldoc", lambda _: "offline")
+    monkeypatch.setattr(pdf_module, "_run_babeldoc", run)
     result = TranslationEngine(local_settings()).translate(pdf_file, tmp_path / "out", options)
-    assert seen[0].memory_project_id == ""
-    assert seen[0].glossary == {"meter": "лічильник"}
-    assert not seen[0].auto_glossary
+    assert len(inspected) == 2 and inspected.count(pdf_file) == 1
     assert options.memory_project_id == project.id and options.glossary == {"stale": "old"}
     assert result.memory_project_id == ""
     assert result.effective_glossary == {"meter": "лічильник"}
     assert any(issue.code == "pdf_memory_skipped" and issue.severity == "info" for issue in result.issues)
     assert json.loads(result.report.read_text())["options"]["memory_project_id"] == ""
+
+
+def test_pdf_inspection_observes_cancellation_between_pages(tmp_path, monkeypatch):
+    from forma.providers.client import JobControl
+
+    path = tmp_path / "two-pages.pdf"
+    writer, control, seen = PdfWriter(), JobControl(), []
+    for _ in range(2):
+        writer.add_blank_page(width=595, height=842)
+    writer.write(path)
+
+    def inspect_page(*_):
+        seen.append(1)
+        control.cancelled.set()
+        return {"text": "content"}
+
+    monkeypatch.setattr(pdf_module, "inspect_page", inspect_page)
+    with pytest.raises(Cancelled):
+        pdf_module.inspect_pdf(path, control.check)
+    assert len(seen) == 1
+
+
+def test_direct_route_rejects_stale_pdf_inspection_before_worker(tmp_path, pdf_file, monkeypatch):
+    monkeypatch.setattr(pdf_module, "find_babeldoc", lambda _: "offline")
+    monkeypatch.setattr(pdf_module, "_run_babeldoc", lambda *_: pytest.fail("Stale source"))
+
+    def progress(percent, _):
+        if percent == 2:
+            pdf_file.write_bytes(pdf_file.read_bytes() + b"\n% source changed\n")
+
+    with pytest.raises(FormaError, match="Оригінал змінився"):
+        TranslationEngine(local_settings()).translate(
+            pdf_file, tmp_path / "out", Options(source_language="en", pdf_mode="direct"), progress,
+        )
 
 
 def test_automatic_ocr_prefers_unattended_converter_and_explicit_modes_are_preserved(monkeypatch):

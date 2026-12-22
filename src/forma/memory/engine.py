@@ -13,6 +13,7 @@ from pathlib import Path
 from forma.accounting.context import operation_ids
 from forma.core.models import FormaError, Segment, TranslationFailure, TranslationResult
 from forma.documents.adapters import open_document
+from forma.memory.checkpoint import BatchJournal
 from forma.memory.context import (
     adaptation_context,
     request_context,
@@ -24,7 +25,7 @@ from forma.memory.legacy import profile_one_projection
 from forma.memory.session import MemoryRun
 from forma.memory.similarity import eligible_source
 from forma.memory.store import exact_fingerprint, generation_fingerprint, policy_fingerprint
-from forma.persistence.files import atomic_json, available_output
+from forma.persistence.files import available_output
 from forma.providers.client import Provider
 from forma.translation.budget import validate_segment_sizes
 from forma.translation.editorial import EditorialCache, needs_editorial
@@ -40,6 +41,7 @@ from forma.translation.engine import (
 from forma.translation.fragments import FragmentCache
 from forma.translation.recovery import attach_recovery, load_recovery, validate_recovery_checkpoint
 from forma.translation.references import check_document_references
+from forma.translation.report_schema import check_report_inputs
 
 
 def _changed_spans(previous, current):
@@ -62,8 +64,7 @@ def _changed_spans(previous, current):
     return [{"previous": old, "current": new}] if old or new else []
 
 
-def translate_with_memory(engine, source, folder, options, progress):
-    started = time.monotonic()
+def translate_with_memory(engine, source, folder, options, progress, *, prepared, source_hash, started):
     settings, control = engine.settings, engine.control
     run = engine.memory_run or MemoryRun(options, settings, protocol=PROTOCOL_VERSION)
     if run.snapshot.project_id != options.memory_project_id:
@@ -76,7 +77,6 @@ def translate_with_memory(engine, source, folder, options, progress):
     options = replace(options, glossary=dict(run.glossary), auto_glossary=False)
     options.validate()
     progress(1, "Читаємо структуру документа")
-    source_hash = file_digest(source)
     document = open_document(source, check_cancel=engine.control.check)
     if file_digest(source) != source_hash:
         raise FormaError("Оригінал змінився під час читання. Повторіть переклад.")
@@ -87,6 +87,7 @@ def translate_with_memory(engine, source, folder, options, progress):
             if document.engine in {"forma-text", "forma-odf", "forma-epub"} else
             "У документі немає тексту для перекладу. Текст усередині зображень потребує OCR."
         )
+    check_report_inputs(document, options)
     fragment_plans = validate_segment_sizes(document.segments)
     checkpoint, state = load_checkpoint(
         source_hash, options, settings, memory_policy=run.policy, memory_generation=run.generation,
@@ -174,25 +175,28 @@ def translate_with_memory(engine, source, folder, options, progress):
             }
         return hit
 
-    def persist():
+    def snapshot():
         # Keep old completed seeds resumable as editor-only work, including
         # those not yet started when another batch saves or cancellation lands.
-        state["translations"], state["drafts"] = {**final_seeds, **translations}, drafts
-        state["memory_references"] = references
-        atomic_json(checkpoint, state)
+        state["translations"], state["drafts"] = {**final_seeds, **translations}, dict(drafts)
+        state["memory_references"] = dict(references)
+        return state
 
     def save_stage(values, *, reviewed):
         with lock:
+            accepted = {}
+            for sid, candidate in values.items():
+                for member in groups[keys[sid]]:
+                    if blocking_issues(member, candidate, options, draft=not reviewed and options.review):
+                        raise FormaError("Повторний фрагмент не пройшов перевірку перекладу.")
+                    accepted[member.id] = candidate
+            # Persist the entire paid response before even the first SQLite
+            # write or shared future. Interrupted imports replay on restart.
+            journal.append("translations" if reviewed else "drafts", accepted)
+            (translations if reviewed else drafts).update(accepted)
             for sid, candidate in values.items():
                 key = keys[sid]
                 members = groups[key]
-                destination = translations if reviewed else drafts
-                for member in members:
-                    if blocking_issues(member, candidate, options, draft=not reviewed and options.review):
-                        raise FormaError("Повторний фрагмент не пройшов перевірку перекладу.")
-                    destination[member.id] = candidate
-                # Preserve validated paid work even if a later unit/job fails.
-                persist()
                 previous = adaptations.get(sid)
                 provenance = {"source_sha256": source_hash, "segment_id": sid, "model": settings.model}
                 marker = editorial_cache.completed_marker(request_segments[sid], candidate) if reviewed else ""
@@ -217,7 +221,6 @@ def translate_with_memory(engine, source, folder, options, progress):
                         }
                         if previous is not None:
                             references[member.id]["source_entry_id"] = previous.entry_id
-                    persist()
                     run.complete(key, hit)
 
     def report_stage(message):
@@ -340,9 +343,8 @@ def translate_with_memory(engine, source, folder, options, progress):
                     if key in legacy:
                         legacy_edits.add(representative.id)
             owned[key] = representative
-        with lock:
-            persist()
         pending = [request_segments[segment.id] for segment in owned.values()]
+        journal = BatchJournal(checkpoint, snapshot() if pending else None)
         if pending:
             provider = provider or Provider(settings, control)
         common = {
@@ -441,10 +443,10 @@ def translate_with_memory(engine, source, folder, options, progress):
             control.check()
             with lock:
                 remember(future.result(), groups[key], "repeat")
-                persist()
         control.check()
         if len(translations) != len(document.segments):
             raise FormaError("Експорт зупинено: переклад містить не всі фрагменти.")
+        journal.compact(snapshot())
         issues = [
             *document.issues,
             *document.layout_issues(translations),
@@ -480,12 +482,7 @@ def translate_with_memory(engine, source, folder, options, progress):
                 engine=document.engine,
                 **operation_ids(),
             )
-            from forma.translation.reports import write_translation_report
-
-            control.check()
-            write_translation_report(
-                result, options, settings.model, settings=settings, additional_artifacts={output: stage},
-            )
+            engine._publish_office(result, options, stage, prepared)
         progress(100, "Переклад готовий")
         return result
     except TranslationFailure as failure:

@@ -48,14 +48,20 @@ def find_babeldoc(configured: str = "") -> str:
     return ""
 
 
-def inspect_pdf(path: Path) -> dict:
+def inspect_pdf(path: Path, check_cancel=None) -> dict:
     try:
+        if check_cancel:
+            check_cancel()
         reader = PdfReader(path)
         if reader.is_encrypted and not reader.decrypt(""):
             raise FormaError("PDF захищений паролем. Створіть незахищену копію.")
         pages = []
         for page in reader.pages:
+            if check_cancel:
+                check_cancel()
             pages.append(inspect_page(page, reader))
+        if check_cancel:
+            check_cancel()
         return {
             "pages": pages,
             "scanned": not any(any(c.isalpha() for c in p["text"]) for p in pages),
@@ -211,7 +217,8 @@ def _check_worker_log(log):
 
 
 def translate_pdf(
-    source: Path, folder: Path, options: Options, settings: Settings, control: JobControl, progress
+    source: Path, folder: Path, options: Options, settings: Settings, control: JobControl, progress,
+    inspection: tuple[str, dict] | None = None, project_glossary: bool = False,
 ) -> TranslationResult:
     options.validate()
     executable = find_babeldoc(settings.babeldoc_path)
@@ -228,7 +235,12 @@ def translate_pdf(
     progress(2, "Перевіряємо PDF")
     with source.open("rb") as stream:
         source_hash = hashlib.file_digest(stream, "sha256").hexdigest()
-    before = inspect_pdf(source)
+    if inspection is None:
+        before = inspect_pdf(source, control.check)
+    else:
+        inspected_hash, before = inspection
+        if inspected_hash != source_hash:
+            raise FormaError("Оригінал змінився під час перекладу. Повторіть запуск із поточним файлом.")
     issues = [
         Issue(
             "external_engine",
@@ -242,6 +254,12 @@ def translate_pdf(
             severity="info",
         ),
     ]
+    if project_glossary:
+        issues.append(Issue(
+            "pdf_memory_skipped",
+            "PDF перекладено зі збереженням глосарія проєкту. Пам’ять абзаців застосовується до редагованих документів; вибраний проєкт залишився активним.",
+            severity="info",
+        ))
     if before["scanned"]:
         raise FormaError(
             "У PDF немає текстового шару для перекладу. Для скану спочатку виконайте OCR; "
@@ -354,7 +372,7 @@ def translate_pdf(
         else:
             raise FormaError("BabelDOC не створив однозначний файл результату.")
         progress(95, "Перевіряємо сторінки результату")
-        after = inspect_pdf(candidate)
+        after = inspect_pdf(candidate, control.check)
         if len(before["pages"]) != len(after["pages"]):
             raise FormaError("Експорт PDF зупинено: змінилася кількість сторінок.")
         unchanged_pages = []
@@ -406,6 +424,7 @@ def translate_pdf(
         input_tokens=statistics["input_tokens"],
         output_tokens=statistics["output_tokens"],
         engine="babeldoc",
+        effective_glossary=dict(options.glossary) if project_glossary else None,
         source_sha256=source_hash,
         output_sha256=hashlib.sha256(output_bytes).hexdigest(),
         elapsed_seconds=time.monotonic() - start,

@@ -10,9 +10,10 @@ from pathlib import Path
 from forma.core.models import FormaError, Options, TranslationResult
 from forma.documents.adapters import open_document
 from forma.documents.review import SEGMENT_CHECK_CODES, parse_report_data
-from forma.persistence.files import atomic_json, publish_artifacts
+from forma.persistence.files import publish_artifacts
 from forma.translation.engine import file_digest, translation_issues
 from forma.translation.references import REFERENCE_CODES, check_document_references
+from forma.translation.report_schema import MAX_REPORT_BYTES
 from forma.translation.reports import write_translation_report
 
 _CHANGED = "Оригінал, переклад або звіт змінився. Відкрийте актуальні файли перед збереженням копії."
@@ -23,8 +24,8 @@ def export_source_copy(source, output, report, edits, folder, expected_fingerpri
     from forma.documents.editor import _unique_destination
 
     with report.open("rb") as stream:
-        raw = stream.read(64 * 1024 * 1024 + 1)
-    if len(raw) > 64 * 1024 * 1024:
+        raw = stream.read(MAX_REPORT_BYTES + 1)
+    if len(raw) > MAX_REPORT_BYTES:
         raise FormaError("Звіт завеликий для безпечного читання.")
     report_hash = hashlib.sha256(raw).hexdigest()
     if expected_fingerprint is not None and expected_fingerprint != report_hash:
@@ -88,10 +89,10 @@ def export_source_copy(source, output, report, edits, folder, expected_fingerpri
         ):
             result.automatic_glossary = dict(automatic)
         model = metadata.get("model")
-        write_translation_report(result, options, model if isinstance(model, str) else "Невідома модель")
-        payload = json.loads(result.report.read_text(encoding="utf-8"))
-        payload.update(output=str(final), parent_report=str(report), manual_edits=list(edits))
-        atomic_json(result.report, payload)
+        write_translation_report(
+            result, options, model if isinstance(model, str) else "Невідома модель",
+            manual_copy=(final, report, list(edits)),
+        )
         if (file_digest(source) != source_hash or file_digest(output) != output_hash
                 or file_digest(report) != report_hash):
             raise FormaError(_CHANGED)

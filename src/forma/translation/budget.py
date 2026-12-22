@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from forma.core.models import Issue, TranslationFailure
+from forma.core.models import FormaError, Issue, TranslationFailure
 from forma.translation.fragments import FragmentError, fragment_plan
 
 STAGE_INPUT_BYTES = 64 * 1024
@@ -19,6 +19,23 @@ def stage_input_size(instruction, payload, schema):
     return len(json.dumps(
         {"instruction": instruction, "payload": payload, "schema": schema}, ensure_ascii=False,
     ).encode("utf-8"))
+
+
+def stage_fits(instruction, payload, schema):
+    """Drop only the derived glossary mirror if it prevents a request fitting."""
+    if stage_input_size(instruction, payload, schema) <= STAGE_INPUT_BYTES:
+        return True
+    if (payload.get("automatic_glossary_policy") == 2 and "glossary" in payload
+            and payload["glossary"] == {**payload["automatic_glossary"], **payload["authoritative_glossary"]}):
+        del payload["glossary"]
+        return stage_input_size(instruction, payload, schema) <= STAGE_INPUT_BYTES
+    return False
+
+
+def oversized_request():
+    return FormaError(
+        "Запит завеликий. Скоротіть глосарій або інструкції чи розділіть документ на менші частини."
+    )
 
 
 def validate_segment_sizes(segments):

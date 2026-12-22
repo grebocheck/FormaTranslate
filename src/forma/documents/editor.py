@@ -18,10 +18,11 @@ from forma.core.formats import get_format
 from forma.core.models import FormaError, Segment, TranslationResult, plain_text
 from forma.documents.ooxml import A, OfficeDocument, S, Target, W
 from forma.documents.review import SEGMENT_CHECK_CODES
-from forma.persistence.files import atomic_bytes, atomic_json
+from forma.persistence.files import atomic_bytes
 from forma.translation.engine import translation_issues
 from forma.translation.quality import immutable_spans, parse_translation
 from forma.translation.references import REFERENCE_CODES, check_document_references
+from forma.translation.report_schema import MAX_REPORT_BYTES
 from forma.translation.reports import write_translation_report
 
 
@@ -339,8 +340,8 @@ def _export(source, output, report, edits, folder, expected_report_fingerprint, 
     from forma.documents.review import parse_report_data
 
     with report.open("rb") as stream:
-        report_bytes = stream.read(64 * 1024 * 1024 + 1)
-    if len(report_bytes) > 64 * 1024 * 1024:
+        report_bytes = stream.read(MAX_REPORT_BYTES + 1)
+    if len(report_bytes) > MAX_REPORT_BYTES:
         raise FormaError("Звіт завеликий для безпечного читання.")
     report_fingerprint = hashlib.sha256(report_bytes).hexdigest()
     if (
@@ -538,18 +539,10 @@ def _export(source, output, report, edits, folder, expected_report_fingerprint, 
                     }
         model = metadata.get("model", "Невідома модель")
         write_translation_report(
-            result, options, model if isinstance(model, str) else "Невідома модель"
+            result, options, model if isinstance(model, str) else "Невідома модель",
+            manual_copy=(final, report, list(edits)),
         )
         stage_report = result.report
-        payload = json.loads(stage_report.read_text(encoding="utf-8"))
-        payload.update(
-            output=str(final),
-            parent_report=str(report),
-            manual_edits=list(edits),
-            source_sha256=source_hash,
-            output_sha256=_fingerprint(stage),
-        )
-        atomic_json(stage_report, payload)
         if (
             _fingerprint(source) != source_hash
             or _fingerprint(output) != output_hash

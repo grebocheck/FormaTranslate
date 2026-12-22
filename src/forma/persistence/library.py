@@ -14,6 +14,7 @@ from pathlib import Path
 from forma.core.formats import SUPPORTED_FORMATS
 from forma.core.models import INFORMATION_CODES, FormaError
 from forma.settings.config import data_directory
+from forma.translation.report_schema import MAX_REPORT_BYTES
 
 SCHEMA_VERSION = 1
 QUEUE_STATUSES = {
@@ -280,7 +281,7 @@ class TranslationLibrary:
         if not path.name.lower().endswith(".forma.json"):
             return False
         try:
-            if path.stat().st_size > 64 * 1024 * 1024:
+            if path.stat().st_size > MAX_REPORT_BYTES:
                 return False
             data = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(data, dict) or not isinstance(data.get("options"), dict):

@@ -27,6 +27,12 @@ from forma.translation.references import (
     check_document_references,
     document_reference_findings,
 )
+from forma.translation.report_schema import (
+    MAX_REPORT_BYTES,
+    MAX_REPORT_ITEMS,
+    context_table,
+    segment_context,
+)
 
 # These describe the workflow, not a defect in the translated document.
 SEGMENT_CHECK_CODES = {
@@ -53,19 +59,25 @@ def actionable_count(issues: list[Issue]) -> int:
     )
 
 
-def load_report(path: Path) -> tuple[TranslationResult, Options]:
+def read_report_data(path: Path) -> dict:
     """Read a bounded report, not arbitrary objects or external references."""
     try:
         with path.open("rb") as stream:
-            raw = stream.read(64 * 1024 * 1024 + 1)
-        if len(raw) > 64 * 1024 * 1024:
+            raw = stream.read(MAX_REPORT_BYTES + 1)
+        if len(raw) > MAX_REPORT_BYTES:
             raise ValueError
         data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError
+        return data
     except (OSError, ValueError, UnicodeError, RecursionError):
         raise FormaError(
             "Не вдалося прочитати звіт. Перевірте, чи файл існує та є коректним звітом Forma."
         ) from None
-    result, options = parse_report_data(data, path)
+
+
+def load_report(path: Path) -> tuple[TranslationResult, Options]:
+    result, options = parse_report_data(read_report_data(path), path)
     return refresh_segment_checks(result, options), options
 
 
@@ -125,8 +137,9 @@ def parse_report_data(data: dict, path: Path) -> tuple[TranslationResult, Option
         raw_segments, raw_issues = data.get("segments", []), data.get("issues", [])
         if not isinstance(raw_segments, list) or not isinstance(raw_issues, list):
             raise ValueError
-        if len(raw_segments) > 100000 or len(raw_issues) > 100000:
+        if len(raw_segments) > MAX_REPORT_ITEMS or len(raw_issues) > MAX_REPORT_ITEMS:
             raise ValueError
+        contexts = context_table(data)
         segments, translations, seen = [], {}, set()
         for item in raw_segments:
             if not isinstance(item, dict) or not all(
@@ -137,7 +150,7 @@ def parse_report_data(data: dict, path: Path) -> tuple[TranslationResult, Option
             if not item["id"] or item["id"] in seen:
                 raise ValueError
             seen.add(item["id"])
-            segments.append(Segment(item["id"], item["location"], item["source"]))
+            segments.append(Segment(item["id"], item["location"], item["source"], segment_context(item, contexts)))
             translations[item["id"]] = item["translation"]
         issues = []
         for item in raw_issues:

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import html
-import json
 from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
@@ -11,6 +10,7 @@ from forma.documents.adapters import segment_plain_text
 from forma.localization.catalog import current_language
 from forma.localization.catalog import translate_ui_message as tr
 from forma.persistence.files import atomic_bytes, publish_artifacts
+from forma.translation.report_schema import encode_report
 
 CSS = """body{font:15px/1.6 system-ui,sans-serif;color:#18332d;background:#f6f8f5;margin:40px auto;max-width:1200px;padding:0 24px}h1{font-size:30px}table{width:100%;border-collapse:collapse;background:white;margin:24px 0}td,th{text-align:left;padding:14px;border:1px solid #dfe7e1;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}th{background:#e8f1eb}small{color:#65766f}.warning{color:#99631a}.error{color:#b52d36}code{background:#e7ece8;padding:3px 5px}a{color:#176f55}.meta{background:#e7f0e9;padding:18px;border-radius:12px}"""
 
@@ -25,6 +25,7 @@ def document_html(title: str, body: str, *, language: str = "uk") -> bytes:
 def write_translation_report(
     result: TranslationResult, options: Options, model: str, *, settings=None, overwrite: bool = False,
     additional_artifacts: Mapping[Path, bytes | Path] | None = None,
+    manual_copy: tuple[Path, Path, list[str]] | None = None,
 ) -> None:
     assert result.output is not None
     if settings is not None:
@@ -41,7 +42,10 @@ def write_translation_report(
         }
     report = result.output.with_name(result.output.name + ".forma.json")
     payload = {**result.serializable(), "options": asdict(options), "model": model}
-    report_bytes = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+    if manual_copy is not None:
+        destination, parent, edits = manual_copy
+        payload.update(output=str(destination), parent_report=str(parent), manual_edits=edits)
+    report_bytes = encode_report(payload, report)
     rows = "".join(
         f'<tr id="segment-{html.escape(s.id, quote=True)}"><td><small>{html.escape(tr(s.location))}</small><br>{html.escape(segment_plain_text(s))}</td>'
         f"<td>{html.escape(segment_plain_text(s, result.translations.get(s.id, '')))}</td></tr>"

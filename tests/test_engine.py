@@ -471,6 +471,65 @@ def test_capacity_split_preserves_paid_review_and_drafts_when_cancelled(tmp_path
     assert len(single.calls) == 1
 
 
+@pytest.mark.parametrize("automatic", [False, True])
+def test_glossary_budget_keeps_all_user_terms_and_rejects_impossible_shared_input(tmp_path, automatic):
+    from forma.providers.client import GLOSSARY_SCHEMA, TRANSLATION_SCHEMA
+    from forma.translation.budget import STAGE_INPUT_BYTES, stage_input_size
+
+    source, folder = tmp_path / "sample.txt", tmp_path / "out"
+    source.write_text("Heat meter\nsensor\nItem\nValue\n")
+    terms = {f"Reference equipment {i}": f"Еталонне обладнання {i}" for i in range(500)}
+    terms["heat meter"] = "Власний термін"
+    options = Options("en", "uk", review=True, auto_glossary=automatic, glossary=terms)
+    provider = FakeProvider()
+    result = TranslationEngine(local_settings(), provider=provider).translate(source, folder, options)
+    assert len(provider.calls) == 2 + int(automatic)
+    assert result.effective_glossary == terms
+    for instruction, payload in provider.calls:
+        if "segments" in payload:
+            schema = TRANSLATION_SCHEMA
+            assert payload["authoritative_glossary"] == terms
+            assert "glossary" not in payload
+            if automatic:
+                assert payload["automatic_glossary"]["heat meter"] == "лічильник тепла"
+        else:
+            schema = GLOSSARY_SCHEMA
+            assert payload["user_glossary"] == terms
+        assert stage_input_size(instruction, payload, schema) <= STAGE_INPUT_BYTES
+
+    options.glossary = {f"Reference equipment {i}": f"Еталонне обладнання {i}" for i in range(1000)}
+    rejected = FakeProvider()
+    with pytest.raises(FormaError, match="Скоротіть глосарій"):
+        TranslationEngine(local_settings(), provider=rejected).translate(source, folder, options)
+    assert rejected.calls == []
+
+
+def test_single_oversize_draft_and_repair_do_not_reach_provider():
+    from forma.core.models import Segment
+    from forma.translation.budget import STAGE_INPUT_BYTES
+
+    segment = Segment("one", "line", "<r0>Heat meter</r0>")
+    provider = FakeProvider()
+    with pytest.raises(FormaError, match="Запит завеликий"):
+        TranslationEngine(local_settings())._stage(
+            [segment], {}, Options(), provider, lambda _: None,
+            drafts={"one": "<r0>" + "В" * STAGE_INPUT_BYTES + "</r0>"},
+        )
+    assert not provider.calls
+
+    class Invalid(FakeProvider):
+        def complete(self, instruction, payload, schema, **kwargs):
+            self.calls.append(payload)
+            return {"segments": [{"id": "one", "text": "Х" * STAGE_INPUT_BYTES}]}
+
+    invalid = Invalid()
+    with pytest.raises(FormaError, match="Запит завеликий"):
+        TranslationEngine(local_settings())._stage(
+            [segment], {}, Options(), invalid, lambda _: None,
+        )
+    assert len(invalid.calls) == 1
+
+
 def test_stage_envelope_budgets_drafts_references_and_utf8_before_requests():
     from forma.core.models import Segment
     from forma.providers.client import TRANSLATION_SCHEMA

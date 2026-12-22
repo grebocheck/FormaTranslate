@@ -153,6 +153,74 @@ def test_old_warning_final_is_revised_privately_once_and_preserves_paid_noop_on_
     assert preferred.memory_segments == 1
 
 
+@pytest.mark.parametrize("review", [False, True])
+def test_interrupted_memory_import_replays_the_entire_paid_batch(case, tmp_path, monkeypatch, review):
+    store, settings, options = case
+    options.review = review
+    source = tmp_path / "batch.txt"
+    source.write_text("".join(f"Energy {i}\n" for i in range(8)))
+    memory = run(case)
+    provider = OfflineProvider()
+
+    def fail_save(*args, **kwargs):
+        raise FormaError("Simulated SQLite failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "save_machine", fail_save)
+        with pytest.raises(FormaError, match="SQLite failure"):
+            TranslationEngine(settings, provider=provider, memory_run=memory).translate(
+                source, tmp_path / "out", options,
+            )
+    assert len(provider.calls) == 1 and len(provider.calls[0]["segments"]) == 8
+    checkpoint, = (data_directory() / "checkpoints").glob("*.json")
+    journal = checkpoint.with_suffix(".batches")
+    with journal.open("ab") as stream:
+        stream.write(b'["incomplete')  # Crash during a later append.
+    restarted = OfflineProvider()
+    result = TranslationEngine(settings, provider=restarted).translate(
+        source, tmp_path / "out", options,
+    )
+    assert len(restarted.calls) == int(review)  # Only an outstanding edit may run.
+    assert all("drafts" in payload for payload in restarted.calls)
+    assert result.output.read_text().count("Енергія") == 8
+    assert not journal.exists()
+    restored = json.loads(checkpoint.read_bytes())
+    assert "batch_generation" not in restored
+    assert restored["translations"] == result.translations
+
+
+def test_memory_batches_do_not_rewrite_the_full_snapshot_for_each_unit(case, tmp_path, monkeypatch):
+    from forma.memory import checkpoint as module
+
+    _, settings, options = case
+    options.review = False
+    source = tmp_path / "batch.txt"
+    source.write_text("".join(f"Energy {i}\n" for i in range(64)))
+    snapshots = []
+    atomic_json = module.atomic_json
+
+    def save(path, value):
+        snapshots.append(len(value["translations"]))
+        return atomic_json(path, value)
+
+    monkeypatch.setattr(module, "atomic_json", save)
+    provider = OfflineProvider()
+    TranslationEngine(settings, provider=provider).translate(source, tmp_path / "out", options)
+    assert len(provider.calls) == 8
+    assert snapshots == [0, 64]
+
+
+def test_large_project_glossary_never_bypasses_single_segment_budget(case, tmp_path):
+    store, settings, options = case
+    terms = {f"Reference equipment {i}": f"Еталонне обладнання {i}" for i in range(1500)}
+    store.update_glossary(options.memory_project_id, terms, expected_revision=0)
+    provider = OfflineProvider()
+    source = document(tmp_path / "too-large.docx", ("Energy",))
+    with pytest.raises(FormaError, match="Скоротіть глосарій"):
+        TranslationEngine(settings, provider=provider).translate(source, tmp_path / "out", options)
+    assert not provider.calls
+
+
 def test_proven_native_url_alias_preserves_paid_machine_memory(case, tmp_path):
     store, settings, options = case
     original_url = settings.base_url + "/messages"
