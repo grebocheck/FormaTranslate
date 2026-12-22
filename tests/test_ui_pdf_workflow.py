@@ -168,3 +168,28 @@ def test_completed_pdf_does_not_require_source_language_for_pending_office(
         assert not warnings, "\n".join(warnings)
     finally:
         close_window(qapp, backend, engine, window)
+
+
+def test_language_hint_opens_pending_pdf_from_another_document(qapp, monkeypatch, pdf_file, tmp_path):
+    from support import pump
+
+    backend, engine, window, warnings = load_pdf_window(qapp, monkeypatch, pdf_file)
+    try:
+        source = tmp_path / "note.txt"
+        source.write_text("Translate this")
+        backend.addFiles([str(source)])
+        pump(qapp, lambda: not backend._threads)
+        backend.selectWorkspaceDocument(backend.documents[1]["id"])
+        QTest.qWait(30)
+        button = window.findChild(QQuickItem, "showPendingPdf")
+        assert button.isVisible() and button.property("hint") == pdf_file.name
+        assert not window.findChild(QQuickItem, "translateButton").isEnabled()
+        button.clicked.emit()
+        QTest.qWait(10)
+        assert backend.selectedDocument["id"] == backend.documents[0]["id"]
+        assert not button.isVisible()
+        window.findChild(QQuickItem, "sourceLanguage").setProperty("currentIndex", 2)
+        assert window.findChild(QQuickItem, "translateButton").isEnabled()
+        assert not warnings
+    finally:
+        close_window(qapp, backend, engine, window)

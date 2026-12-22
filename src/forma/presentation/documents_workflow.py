@@ -32,12 +32,12 @@ from forma.translation.jobs import DocumentQueue, RunContext, run_documents
 
 
 class DocumentWorkflow:
-    def pendingHasPdf(self):
-        if self._translation_active:
-            candidates = [d for d in self._documents if d["status"] in {"queued", "translating"}]
-        else:
-            candidates = [d for d in self._documents if d["status"] in {"ready", "error", "cancelled"}]
-        return any(d["format"] == "PDF" for d in candidates)
+    def pendingPdf(self):
+        statuses = {"queued", "translating"} if self._translation_active else {"ready", "error", "cancelled"}
+        for document in self._documents:
+            if document["format"] == "PDF" and document["status"] in statuses:
+                return {"id": document["id"], "name": document["name"]}
+        return {}
 
     def canMoveQueue(self, index, delta):
         return any(

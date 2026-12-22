@@ -37,6 +37,8 @@ ApplicationWindow {
     property alias sourceLanguage: documentWorkspace.sourceLanguage
     property alias targetLanguage: documentWorkspace.targetLanguage
     property alias domain: documentWorkspace.domain
+    readonly property string connectionProgress: backend.settingsSaving ? qsTr("Зберігаємо…")
+                                                 : backend.settingsLoading ? qsTr("Завантажуємо…") : ""
     readonly property string connectionError: backend.settingsSaving || backend.settingsLoading
                                               ? "" : backend.settings.connectionError
     readonly property string connectionLabel: backend.settings.connectionHost
@@ -146,7 +148,7 @@ ApplicationWindow {
             PageControls.LabelText { text: "Forma"; font.pixelSize: 21; font.weight: Font.DemiBold }
             Item { Layout.fillWidth: true }
             PageControls.Caption {
-                text: backend.reviewEditing ? qsTr("Редагування перекладу") : backend.recognizingScan ? backend.scanMessage : backend.paused ? qsTr("На паузі") : backend.translating ? backend.queueSummary : backend.busy ? qsTr("Виконуємо завдання…") : root.connectionLabel
+                text: root.connectionProgress || (backend.reviewEditing ? qsTr("Редагування перекладу") : backend.recognizingScan ? backend.scanMessage : backend.paused ? qsTr("На паузі") : backend.translating ? backend.queueSummary : backend.busy ? qsTr("Виконуємо завдання…") : root.connectionLabel)
                 color: backend.busy ? root.accent : root.muted
                 elide: Text.ElideMiddle; Layout.maximumWidth: 300
             }
@@ -238,6 +240,7 @@ ApplicationWindow {
                 targetCodes: root.targetCodes
                 languageLabels: root.languageLabels
                 connectionError: root.connectionError
+                connectionProgress: root.connectionProgress
                 instructionsActive: backend.translationInstructions.trim().length > 0
                 onInstructionsRequested: instructionsDialog.open()
                 onConfigureRequested: root.configureConnection()

@@ -629,7 +629,11 @@ class Backend(
 
     @Property(bool, notify=changed)
     def pendingHasPdf(self):
-        return DocumentWorkflow.pendingHasPdf(self)
+        return bool(DocumentWorkflow.pendingPdf(self))
+
+    @Property("QVariantMap", notify=changed)
+    def pendingPdf(self):
+        return DocumentWorkflow.pendingPdf(self)
 
     @Slot(int, int, result=bool)
     def canMoveQueue(self, index, delta):

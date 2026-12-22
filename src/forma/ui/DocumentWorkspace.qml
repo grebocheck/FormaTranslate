@@ -100,7 +100,7 @@ RowLayout {
                             Icon { name: documentRow.modelData.history ? "history" : "document"; color: documentRow.highlighted ? Theme.accent : Theme.muted; width: 16; height: 16; Layout.alignment: Qt.AlignTop; Layout.topMargin: 2 }
                             PageControls.LabelText {
                                 objectName: "workspaceDocumentName_" + documentRow.modelData.id
-                                text: documentRow.modelData.name; font.pixelSize: 12; font.weight: Font.DemiBold
+                                text: documentRow.modelData.name; font.pixelSize: 13; font.weight: Font.DemiBold
                                 Layout.fillWidth: true; Layout.minimumWidth: 0
                                 wrapMode: Text.WrapAnywhere; maximumLineCount: 2; elide: Text.ElideRight
                             }
@@ -113,11 +113,11 @@ RowLayout {
                                 Layout.preferredWidth: 12; Layout.preferredHeight: 12
                             }
                             PageControls.Caption {
-                                Layout.fillWidth: true; font.pixelSize: 11; elide: Text.ElideRight
+                                Layout.fillWidth: true; font.pixelSize: 12; elide: Text.ElideRight
                                 text: documentRow.modelData.history ? shell.historyDate(documentRow.modelData.finishedAt || documentRow.modelData.startedAt) : documentRow.modelData.statusText || ""
                                 color: documentRow.modelData.status === "error" ? Theme.danger : documentRow.modelData.status === "translating" ? Theme.accent : Theme.muted
                             }
-                            PageControls.Caption { text: documentRow.modelData.format; font.pixelSize: 10; color: Theme.muted }
+                            PageControls.Caption { text: documentRow.modelData.format; font.pixelSize: 11; color: Theme.muted }
                         }
                         Rectangle {
                             Layout.fillWidth: true; height: 3; radius: 2; color: Theme.accentLine
@@ -214,20 +214,33 @@ RowLayout {
                     Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight
                 }
             }
+            component ModeTab: PageControls.NavigationTab {
+                id: mode
+                implicitHeight: 34; implicitWidth: contentItem.implicitWidth + 24
+                background: Rectangle {
+                    radius: Theme.radius - 2
+                    color: mode.checked ? Theme.accentLight : mode.hovered ? Theme.hover : "transparent"
+                    border.width: mode.visualFocus ? 2 : 1
+                    border.color: mode.visualFocus ? Theme.accent : mode.checked ? Theme.accentLine : "transparent"
+                }
+            }
             TabBar {
                 objectName: "workspaceModes"; implicitHeight: 40
+                padding: 3; spacing: 2
                 Layout.minimumWidth: implicitWidth; Layout.preferredWidth: implicitWidth; Layout.maximumWidth: implicitWidth
                 enabled: !shell.reviewLocked
                 currentIndex: backend.workspaceMode === "review" ? 1 : 0
-                background: Rectangle { color: "transparent" }
-                PageControls.NavigationTab { objectName: "translationModeTab"; text: qsTr("Переклад"); iconName: "translate"; implicitHeight: 40; onClicked: backend.setWorkspaceMode("translation") }
-                PageControls.NavigationTab { objectName: "reviewTab"; text: qsTr("Перевірка"); iconName: "review"; implicitHeight: 40; onClicked: backend.setWorkspaceMode("review") }
+                background: Rectangle { color: Theme.surface; radius: Theme.radius; border.color: Theme.line }
+                ModeTab { objectName: "translationModeTab"; text: qsTr("Переклад"); iconName: "translate"; onClicked: backend.setWorkspaceMode("translation") }
+                ModeTab { objectName: "reviewTab"; text: qsTr("Перевірка"); iconName: "review"; onClicked: backend.setWorkspaceMode("review") }
             }
             PageControls.Action {
                 objectName: "workspaceResultsFolder"
                 visible: !!workspace.activeDocument.outputDirectory
                 enabled: workspace.activeDocument.outputExists !== false && !shell.reviewLocked
-                iconName: "folder"; hint: qsTr("Відкрити папку перекладів"); Accessible.name: hint
+                iconName: "folder"
+                hint: qsTr("Відкрити папку перекладів") + "\n" + (workspace.activeDocument.outputDirectory || "")
+                Accessible.name: hint
                 subtle: true; implicitHeight: 34; implicitWidth: 34
                 onClicked: backend.openPath(workspace.activeDocument.outputDirectory)
             }

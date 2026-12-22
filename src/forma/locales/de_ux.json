@@ -7,5 +7,6 @@
   "Запит завеликий. Скоротіть глосарій або інструкції чи розділіть документ на менші частини.": "Die Anfrage ist zu groß. Kürzen Sie das Glossar oder die Anweisungen oder teilen Sie das Dokument in kleinere Abschnitte auf.",
   "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Änderungen im Entwurf — %1. Speichern Sie eine Kopie, um eine Datei mit den Änderungen zu erhalten.",
   "Назва моделі має містити до 256 символів без керівних знаків.": "Verwenden Sie einen Modellnamen mit bis zu 256 Zeichen ohne Steuerzeichen.",
-  "Використайте локальні шляхи до PDF та DOCX без керівних знаків.": "Verwenden Sie lokale Pfade für PDF und DOCX ohne Steuerzeichen."
+  "Використайте локальні шляхи до PDF та DOCX без керівних знаків.": "Verwenden Sie lokale Pfade für PDF und DOCX ohne Steuerzeichen.",
+  "Експортувати копію": "Kopie exportieren"
 }

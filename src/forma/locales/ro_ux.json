@@ -7,5 +7,6 @@
   "Запит завеликий. Скоротіть глосарій або інструкції чи розділіть документ на менші частини.": "Cererea este prea mare. Scurtați glosarul sau instrucțiunile ori împărțiți documentul în părți mai mici.",
   "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Modificări în schiță — %1. Salvați o copie pentru a obține un fișier cu modificările.",
   "Назва моделі має містити до 256 символів без керівних знаків.": "Folosiți un nume de model de cel mult 256 de caractere, fără caractere de control.",
-  "Використайте локальні шляхи до PDF та DOCX без керівних знаків.": "Folosiți căi locale fără caractere de control pentru fișierele PDF și DOCX."
+  "Використайте локальні шляхи до PDF та DOCX без керівних знаків.": "Folosiți căi locale fără caractere de control pentru fișierele PDF și DOCX.",
+  "Експортувати копію": "Exportă o copie"
 }

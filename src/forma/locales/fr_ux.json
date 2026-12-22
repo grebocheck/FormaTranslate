@@ -7,5 +7,6 @@
   "Запит завеликий. Скоротіть глосарій або інструкції чи розділіть документ на менші частини.": "La requête est trop volumineuse. Réduisez le glossaire ou les instructions, ou divisez le document en parties plus petites.",
   "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Modifications du brouillon — %1. Enregistrez une copie pour obtenir un fichier avec vos modifications.",
   "Назва моделі має містити до 256 символів без керівних знаків.": "Utilisez un nom de modèle de 256 caractères maximum, sans caractères de contrôle.",
-  "Використайте локальні шляхи до PDF та DOCX без керівних знаків.": "Utilisez des chemins locaux sans caractères de contrôle pour les fichiers PDF et DOCX."
+  "Використайте локальні шляхи до PDF та DOCX без керівних знаків.": "Utilisez des chemins locaux sans caractères de contrôle pour les fichiers PDF et DOCX.",
+  "Експортувати копію": "Exporter une copie"
 }

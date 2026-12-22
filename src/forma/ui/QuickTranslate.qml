@@ -9,6 +9,8 @@ Item {
     required property var targetCodes
     required property var languageLabels
     property string connectionError: ""
+    property string connectionProgress: ""
+    readonly property bool sameLanguage: controller.sourceLanguage === controller.targetLanguage
     readonly property bool imageMode: controller.mode === "image"
     property bool showOriginal: false
     property real imageZoom: 1
@@ -342,8 +344,9 @@ Item {
             BusyIndicator { running: page.controller.busy; visible: running; Layout.preferredWidth: 24; Layout.preferredHeight: 24; palette.dark: page.accent }
             Caption {
                 objectName: "quickStatus"
-                text: page.connectionError || page.controller.status
-                color: page.connectionError ? Theme.warning : page.controller.busy ? page.accent : page.muted
+                text: page.connectionProgress || page.connectionError
+                      || (page.sameLanguage ? qsTr("Виберіть іншу мову перекладу.") : page.controller.status)
+                color: page.connectionError || page.sameLanguage ? Theme.warning : page.controller.busy ? page.accent : page.muted
                 Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
             }
             Button { text: qsTr("Копіювати фото"); iconName: "copy"; objectName: "quickCopyImage"; visible: page.imageMode && page.controller.hasImageResult; enabled: !page.controller.busy; onClicked: page.controller.copyImage() }

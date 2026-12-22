@@ -105,10 +105,27 @@ ColumnLayout {
                 PageControls.Action { text: ""; hint: qsTr("Стоп"); Accessible.name: hint; iconName: "stop"; objectName: "cancelButton"; visible: backend.translating || backend.recognizingScan; implicitHeight: 36; Layout.topMargin: 18; onClicked: backend.cancel() }
 
             }
-            PageControls.Caption {
+            RowLayout {
                 visible: shell.needsSourceLanguage || shell.sameLanguage
-                text: shell.needsSourceLanguage ? qsTr("Для PDF виберіть мову оригіналу.") : qsTr("Виберіть іншу мову перекладу.")
-                color: Theme.warning; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                Layout.fillWidth: true
+                PageControls.Caption {
+                    objectName: "documentLanguageHint"
+                    text: shell.needsSourceLanguage ? qsTr("Для PDF виберіть мову оригіналу.") : qsTr("Виберіть іншу мову перекладу.")
+                    color: Theme.warning; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                }
+                PageControls.Caption {
+                    visible: showPendingPdf.visible
+                    text: backend.pendingPdf.name || ""
+                    Layout.maximumWidth: page.width * 0.3; elide: Text.ElideMiddle
+                }
+                PageControls.Action {
+                    id: showPendingPdf; objectName: "showPendingPdf"
+                    visible: shell.needsSourceLanguage && backend.pendingPdf.id !== page.document.id
+                    text: qsTr("Показати"); hint: backend.pendingPdf.name || ""
+                    Accessible.name: text + " " + hint
+                    implicitHeight: 30; subtle: true; enabled: !shell.reviewLocked
+                    onClicked: backend.selectWorkspaceDocument(backend.pendingPdf.id)
+                }
             }
             PageControls.Caption {
                 visible: !!backend.memoryProject.id
@@ -117,13 +134,13 @@ ColumnLayout {
             }
 
             RowLayout {
-                visible: !!shell.connectionError || backend.translating || !review.checked
+                visible: !!shell.connectionError || !!shell.connectionProgress || backend.translating || !review.checked
                 Layout.fillWidth: true; spacing: 8
                 PageControls.Caption {
                     objectName: "documentConnectionHint"
                     color: shell.connectionError ? Theme.warning : Theme.muted
-                    text: shell.connectionError || (backend.translating ? qsTr("Нові файли перекладатимуться з поточними параметрами цього запуску.") : qsTr("Редакторську перевірку вимкнено."))
-                    Layout.fillWidth: true; wrapMode: Text.WordWrap; font.pixelSize: 11
+                    text: shell.connectionProgress || shell.connectionError || (backend.translating ? qsTr("Нові файли перекладатимуться з поточними параметрами цього запуску.") : qsTr("Редакторську перевірку вимкнено."))
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; font.pixelSize: 12
                 }
                 PageControls.Action {
                     objectName: "documentConnectionButton"

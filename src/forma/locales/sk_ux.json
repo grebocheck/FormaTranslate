@@ -7,5 +7,6 @@
   "Запит завеликий. Скоротіть глосарій або інструкції чи розділіть документ на менші частини.": "Požiadavka je príliš veľká. Skráťte glosár alebo pokyny, prípadne rozdeľte dokument na menšie časti.",
   "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Úpravy v koncepte — %1. Uložte kópiu a získate súbor s úpravami.",
   "Назва моделі має містити до 256 символів без керівних знаків.": "Názov modelu môže mať najviac 256 znakov bez riadiacich znakov.",
-  "Використайте локальні шляхи до PDF та DOCX без керівних знаків.": "Použite miestne cesty k súborom PDF a DOCX bez riadiacich znakov."
+  "Використайте локальні шляхи до PDF та DOCX без керівних знаків.": "Použite miestne cesty k súborom PDF a DOCX bez riadiacich znakov.",
+  "Експортувати копію": "Exportovať kópiu"
 }

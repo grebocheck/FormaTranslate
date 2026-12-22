@@ -223,3 +223,16 @@ def test_drop_image_does_not_add_document_or_start_request(quick_window, tmp_pat
     assert not backend.documents
     assert not backend._threads
     assert not warnings, "\n".join(warnings)
+
+
+def test_quick_translation_explains_matching_languages(quick_window):
+    window, backend, warnings = quick_window
+    quick = backend.quickTranslator
+    quick.setSourceText("Hello")
+    quick.setSourceLanguage(quick.targetLanguage)
+    assert not item(window, "quickTranslateButton").isEnabled()
+    assert item(window, "quickStatus").property("text") == "Виберіть іншу мову перекладу."
+    quick.setSourceLanguage("auto")
+    assert item(window, "quickTranslateButton").isEnabled()
+    assert item(window, "quickStatus").property("text") != "Виберіть іншу мову перекладу."
+    assert not warnings

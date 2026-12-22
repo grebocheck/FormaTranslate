@@ -70,7 +70,7 @@ ColumnLayout {
         PageControls.Action { text: page.width >= 700 ? qsTr("Скасувати") : ""; hint: qsTr("Скасувати"); Accessible.name: hint; iconName: "close"; objectName: "reviewCancelEditButton"; implicitHeight: 34; visible: backend.reviewEditing; enabled: !backend.reviewSaving; onClicked: backend.cancelReviewEdit() }
         PageControls.Caption { text: qsTr("Правок: %1").arg(backend.reviewSummary.edited || 0); color: Theme.accent; visible: backend.reviewHasEdits && !!backend.reviewDocument.recovery && !backend.reviewEditing }
         PageControls.Action {
-            text: backend.reviewSaving ? qsTr("Зберігаємо…") : backend.reviewDocument.recovery ? qsTr("Продовжити переклад") : qsTr("Зберегти копію")
+            text: backend.reviewSaving ? qsTr("Зберігаємо…") : backend.reviewDocument.recovery ? qsTr("Продовжити переклад") : qsTr("Експортувати копію")
             iconName: backend.reviewDocument.recovery ? "play" : "save"; objectName: "reviewExportButton"; primary: true; implicitHeight: 34
             visible: !backend.reviewEditing && (backend.reviewHasEdits || !!backend.reviewDocument.recovery || backend.reviewSaving)
             enabled: (backend.reviewDocument.recovery ? backend.reviewDocument.canResume : backend.reviewHasEdits) && !shell.reviewLocked
