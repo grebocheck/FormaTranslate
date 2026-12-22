@@ -5,5 +5,7 @@
   "Запити без деталізації кешу — %1. Точний залишок невідомий.": "Požiadavky bez údajov o vyrovnávacej pamäti — %1. Presný zostatok nie je známy.",
   "Звіт завеликий для перевірки. Розділіть документ на менші файли та повторіть переклад.": "Správa je príliš veľká na kontrolu. Rozdeľte dokument na menšie súbory a preložte ho znova.",
   "Запит завеликий. Скоротіть глосарій або інструкції чи розділіть документ на менші частини.": "Požiadavka je príliš veľká. Skráťte glosár alebo pokyny, prípadne rozdeľte dokument na menšie časti.",
-  "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Úpravy v koncepte — %1. Uložte kópiu a získate súbor s úpravami."
+  "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Úpravy v koncepte — %1. Uložte kópiu a získate súbor s úpravami.",
+  "Назва моделі має містити до 256 символів без керівних знаків.": "Názov modelu môže mať najviac 256 znakov bez riadiacich znakov.",
+  "Використайте локальні шляхи до PDF та DOCX без керівних знаків.": "Použite miestne cesty k súborom PDF a DOCX bez riadiacich znakov."
 }

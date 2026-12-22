@@ -18,6 +18,7 @@ from forma.documents.review import parse_report_data, refresh_segment_checks
 from forma.persistence.review_store import ReviewStore
 from forma.presentation.file_availability import inspect_files
 from forma.translation.engine import file_digest
+from forma.translation.report_schema import MAX_REPORT_BYTES
 
 _IDENTITY = ("sourceLanguage", "targetLanguage", "model", "reviewModel")
 _HASH = re.compile(r"[0-9a-f]{64}")
@@ -50,8 +51,8 @@ def _candidate(document, history):
 
 def _report_bytes(path):
     with path.open("rb") as stream:
-        raw = stream.read(64 * 1024 * 1024 + 1)
-    if len(raw) > 64 * 1024 * 1024:
+        raw = stream.read(MAX_REPORT_BYTES + 1)
+    if len(raw) > MAX_REPORT_BYTES:
         raise ValueError
     return raw
 

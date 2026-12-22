@@ -44,7 +44,7 @@ from forma.translation.recovery import (
     validate_recovery_checkpoint,
 )
 from forma.translation.references import check_document_references
-from forma.translation.report_schema import check_report_inputs
+from forma.translation.report_schema import check_preparation_paths, check_report_inputs
 
 PROTOCOL_VERSION = 5
 GLOSSARY_POLICY = (
@@ -773,10 +773,13 @@ class TranslationEngine:
                 (source_hash, info), bool(options.memory_project_id),
             )
 
+        check_preparation_paths(source.resolve())
         prepared = prepare_pdf_scan(
             source, folder, options.source_language, self.settings, self.control, preparing,
             source_sha256=source_hash, page_count=len(info["pages"]), handoff=self.pdf_handoff,
         )
+
+        check_preparation_paths(prepared.provenance["original_source"], prepared.provenance["prepared_source"])
 
         def translate_progress(percent, message):
             progress(33 + percent * 67 // 100 if self.preparation_progress is None else percent, message)

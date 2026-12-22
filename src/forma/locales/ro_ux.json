@@ -5,5 +5,7 @@
   "Запити без деталізації кешу — %1. Точний залишок невідомий.": "Cereri fără detalii despre cache — %1. Soldul exact este necunoscut.",
   "Звіт завеликий для перевірки. Розділіть документ на менші файли та повторіть переклад.": "Raportul este prea mare pentru verificare. Împărțiți documentul în fișiere mai mici și reluați traducerea.",
   "Запит завеликий. Скоротіть глосарій або інструкції чи розділіть документ на менші частини.": "Cererea este prea mare. Scurtați glosarul sau instrucțiunile ori împărțiți documentul în părți mai mici.",
-  "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Modificări în schiță — %1. Salvați o copie pentru a obține un fișier cu modificările."
+  "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Modificări în schiță — %1. Salvați o copie pentru a obține un fișier cu modificările.",
+  "Назва моделі має містити до 256 символів без керівних знаків.": "Folosiți un nume de model de cel mult 256 de caractere, fără caractere de control.",
+  "Використайте локальні шляхи до PDF та DOCX без керівних знаків.": "Folosiți căi locale fără caractere de control pentru fișierele PDF și DOCX."
 }

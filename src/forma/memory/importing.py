@@ -16,8 +16,8 @@ from forma.documents.ooxml import OfficeDocument
 from forma.documents.review import parse_report_data
 from forma.translation.engine import blocking_issues, use_english_decimals
 from forma.translation.quality import parse_translation
+from forma.translation.report_schema import MAX_REPORT_BYTES
 
-MAX_REPORT_BYTES = 64 * 1024 * 1024
 _INVALID_REPORT = "Не вдалося перевірити звіт Forma для пам’яті перекладів."
 _MISMATCH = "Оригінал, переклад і звіт не відповідають одне одному. Виберіть файли з одного перекладу."
 _UNSUPPORTED = "Імпорт пам’яті підтримує лише зв’язані DOCX і звіт Forma."

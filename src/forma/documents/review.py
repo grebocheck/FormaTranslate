@@ -19,6 +19,7 @@ from forma.core.models import (
     Segment,
     TranslationResult,
     plain_text,
+    valid_profile_text,
 )
 from forma.documents.adapters import segment_plain_text
 from forma.translation.engine import translation_issues
@@ -32,6 +33,7 @@ from forma.translation.report_schema import (
     MAX_REPORT_ITEMS,
     context_table,
     segment_context,
+    valid_preparation_path,
 )
 
 # These describe the workflow, not a defect in the translated document.
@@ -111,15 +113,7 @@ def _parse_preparation(data: dict, options: Options) -> dict:
             raise ValueError("preparation hash")
     for key, suffix in (("original_source", ".pdf"), ("prepared_source", ".docx")):
         value = clean[key]
-        if (
-            not isinstance(value, str) or not 0 < len(value) <= 8192
-            or any(ord(char) < 32 for char in value) or value.startswith(("//", "\\\\"))
-            or Path(value).suffix.lower() != suffix
-            or not (
-                Path(value).is_absolute()
-                or (re.fullmatch(r"[A-Za-z]:", PureWindowsPath(value).drive) and PureWindowsPath(value).root)
-            )
-        ):
+        if not valid_preparation_path(value, suffix):
             raise ValueError("preparation path")
     if data.get("source") != clean["prepared_source"] or data.get("source_sha256") != clean["prepared_source_sha256"]:
         raise ValueError("preparation source binding")
@@ -209,7 +203,7 @@ def parse_report_data(data: dict, path: Path) -> tuple[TranslationResult, Option
             if key in {"protocol", "max_output_tokens"}:
                 if type(value) is not int or value < 0:
                     raise ValueError("translation profile number")
-            elif not isinstance(value, str) or len(value) > 256 or any(ord(char) < 32 for char in value):
+            elif not valid_profile_text(value):
                 raise ValueError("translation profile value")
         result.translation_profile = dict(profile)
         result.preparation = _parse_preparation(data, options)

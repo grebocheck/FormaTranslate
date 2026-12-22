@@ -19,8 +19,8 @@ from pathlib import Path
 from forma.core.models import FormaError
 from forma.persistence.locking import file_lock
 from forma.settings.config import data_directory
+from forma.translation.report_schema import MAX_REPORT_BYTES
 
-MAX_REPORT_BYTES = 64 * 1024 * 1024
 MAX_STATE_BYTES = 64 * 1024 * 1024
 MAX_ENTRIES = 100000
 _FINGERPRINT = re.compile(r"[0-9a-f]{64}")

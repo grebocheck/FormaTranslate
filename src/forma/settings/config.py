@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 from dotenv import dotenv_values
 from platformdirs import user_data_path
 
-from forma.core.models import FormaError, validate_instructions
+from forma.core.models import FormaError, valid_profile_text, validate_instructions
 from forma.persistence.files import atomic_json
 from forma.settings.defaults import (
     OPENAI_BASE_URL,
@@ -284,6 +284,8 @@ class Settings:
             raise FormaError("Вкажіть коректну адресу API, наприклад https://api.openai.com/v1.")
         if parsed.query or parsed.fragment:
             raise FormaError("Адреса API не має містити query-параметрів або фрагментів.")
+        if not all(valid_profile_text(value) for value in (self.model, self.review_model)):
+            raise FormaError("Назва моделі має містити до 256 символів без керівних знаків.")
         if require_connection and not self.model.strip():
             raise FormaError("Вкажіть модель у налаштуваннях застосунку.")
         if (

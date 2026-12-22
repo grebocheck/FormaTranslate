@@ -637,3 +637,19 @@ def test_preparation_parser_rejects_unbound_or_malformed_provenance(
     payload["preparation"][key] = value
     with pytest.raises(FormaError, match="прочитати звіт"):
         parse_report_data(payload, result.report)
+
+
+def test_invalid_ocr_provenance_path_is_rejected_before_provider_work(scanned_pdf, tmp_path, monkeypatch):
+    import os
+
+    if os.name == "nt":
+        pytest.skip("Windows rejects newlines in filenames")
+    source = scanned_pdf.rename(tmp_path / "scan\npage.pdf")
+    provider = FakeProvider()
+    settings = local_settings().with_overrides(scan_provider="forma")
+    monkeypatch.setattr(preparation, "prepare_pdf_scan", lambda *a, **kw: pytest.fail("OCR ran"))
+    with pytest.raises(FormaError, match="локальні шляхи"):
+        TranslationEngine(settings, provider=provider).translate(
+            source, tmp_path / "out", Options("en", "uk", pdf_mode="ocr"),
+        )
+    assert not provider.calls

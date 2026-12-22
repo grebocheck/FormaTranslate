@@ -68,3 +68,14 @@ def test_oversize_completed_report_cannot_publish_any_artifact(tmp_path, monkeyp
     result = TranslationEngine(local_settings(), provider=provider).translate(source, folder, options)
     assert len(provider.calls) == 1 and result.cached_segments == 1
     assert load_report(result.report)[0].translations == result.translations
+
+
+@pytest.mark.parametrize("field,value", [("model", "m" * 257), ("review_model", "line\nbreak")])
+def test_invalid_profile_metadata_cannot_trigger_provider_work(field, value, tmp_path):
+    source = tmp_path / "one.txt"
+    source.write_text("Heat meter")
+    provider = FakeProvider()
+    settings = local_settings().with_overrides(**{field: value})
+    with pytest.raises(FormaError, match="256"):
+        TranslationEngine(settings, provider=provider).translate(source, tmp_path / "out", Options())
+    assert not provider.calls

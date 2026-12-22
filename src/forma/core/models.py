@@ -27,6 +27,11 @@ class FormaError(Exception):
 MAX_TRANSLATION_INSTRUCTIONS = 8000
 
 
+def valid_profile_text(value: object) -> bool:
+    """Text fields shared by the settings form and saved translation profiles."""
+    return isinstance(value, str) and len(value) <= 256 and all(ord(char) >= 32 for char in value)
+
+
 def validate_instructions(value: str) -> None:
     if not isinstance(value, str) or len(value) > MAX_TRANSLATION_INSTRUCTIONS or "\x00" in value:
         raise FormaError("Власні інструкції: дозволено до 8 000 символів без нульових байтів.")

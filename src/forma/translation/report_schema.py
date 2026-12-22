@@ -3,14 +3,36 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from dataclasses import asdict
+from pathlib import Path, PureWindowsPath
 
 from forma.core.models import FormaError
 
 MAX_REPORT_BYTES = 64 * 1024 * 1024
 MAX_REPORT_ITEMS = 100_000
 _TOO_LARGE = "Звіт завеликий для перевірки. Розділіть документ на менші файли та повторіть переклад."
+
+
+def valid_preparation_path(value, suffix):
+    """Accept exactly the local paths that can be stored in OCR provenance."""
+    return not (
+        not isinstance(value, str) or not 0 < len(value) <= 8192
+        or any(ord(char) < 32 for char in value) or value.startswith(("//", "\\\\"))
+        or Path(value).suffix.lower() != suffix
+        or not (
+            Path(value).is_absolute()
+            or (re.fullmatch(r"[A-Za-z]:", PureWindowsPath(value).drive) and PureWindowsPath(value).root)
+        )
+    )
+
+
+def check_preparation_paths(source, prepared=None):
+    if not valid_preparation_path(str(source), ".pdf") or (
+        prepared is not None and not valid_preparation_path(str(prepared), ".docx")
+    ):
+        raise FormaError("Використайте локальні шляхи до PDF та DOCX без керівних знаків.")
 
 
 def check_report_inputs(document, options):

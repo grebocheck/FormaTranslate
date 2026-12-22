@@ -5,5 +5,7 @@
   "Запити без деталізації кешу — %1. Точний залишок невідомий.": "Zapytania bez szczegółów pamięci podręcznej — %1. Dokładne saldo jest nieznane.",
   "Звіт завеликий для перевірки. Розділіть документ на менші файли та повторіть переклад.": "Raport jest za duży do sprawdzenia. Podziel dokument na mniejsze pliki i przetłumacz ponownie.",
   "Запит завеликий. Скоротіть глосарій або інструкції чи розділіть документ на менші частини.": "Zapytanie jest za duże. Skróć glosariusz lub instrukcje albo podziel dokument na mniejsze części.",
-  "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Zmiany w wersji roboczej — %1. Zapisz kopię, aby otrzymać plik ze zmianami."
+  "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Zmiany w wersji roboczej — %1. Zapisz kopię, aby otrzymać plik ze zmianami.",
+  "Назва моделі має містити до 256 символів без керівних знаків.": "Nazwa modelu może zawierać do 256 znaków bez znaków sterujących.",
+  "Використайте локальні шляхи до PDF та DOCX без керівних знаків.": "Użyj lokalnych ścieżek do plików PDF i DOCX bez znaków sterujących."
 }

@@ -5,5 +5,7 @@
   "Запити без деталізації кешу — %1. Точний залишок невідомий.": "Requests without a cache breakdown — %1. The exact balance is unknown.",
   "Звіт завеликий для перевірки. Розділіть документ на менші файли та повторіть переклад.": "The report is too large to review. Split the document into smaller files and translate again.",
   "Запит завеликий. Скоротіть глосарій або інструкції чи розділіть документ на менші частини.": "The request is too large. Shorten the glossary or instructions, or split the document into smaller parts.",
-  "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Draft edits — %1. Save a copy to get a file with your changes."
+  "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Draft edits — %1. Save a copy to get a file with your changes.",
+  "Назва моделі має містити до 256 символів без керівних знаків.": "Use a model name of up to 256 characters with no control characters.",
+  "Використайте локальні шляхи до PDF та DOCX без керівних знаків.": "Use local PDF and DOCX paths without control characters."
 }
