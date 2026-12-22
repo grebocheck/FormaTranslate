@@ -1,5 +1,15 @@
 # Document compatibility and release validation
 
+## 0.18.0 · Document protection and workflow checks
+
+The Linux checks before the version bump used synthetic documents and an offline provider. A DOCX cell with a decimal split across runs retained the approved value in the serialized file and in a reviewed copy. In a recalculated XLSX workbook, a conditional sum remained 18 after translation. Word hidden runs, a very hidden worksheet and a hidden HTML block in Markdown stayed outside the sample provider requests. The original hidden content remained in the output files.
+
+A report with 20,300 HTML segments reopened with its original context and accepted a manual export. A separate interrupted project-memory test recovered completed work after a failed write. Desktop tests covered a pending inspection during single-file recovery, connection changes, keyboard access to advanced fields, review drafts and text previews after restarting. The interface was checked at 960×680 in all twelve languages.
+
+These checks cover specific examples. Recalculate complex workbooks independently, particularly those with dynamic references, macros or custom formats. The [release notes](https://github.com/grebocheck/FormaTranslate/releases/tag/v0.18.0) record validation of each packaged artifact and platform limitations.
+
+## 0.17.0 · Format and language expansion
+
 This records the scope of the 2026-11-17 stabilization pass for the 0.17.0 document-format and interface-language expansion. The host was Linux x86-64, Python 3.12.14 and LibreOffice 26.2.6.3. All translation requests used an injected fake provider or a local HTTP server with synthetic credentials. These checks measure format and workflow compatibility, not linguistic quality.
 
 ## Documents created by an office application

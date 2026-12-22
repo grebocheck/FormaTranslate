@@ -2,7 +2,7 @@
 
 Versions follow semantic versioning. Changes before 1.0 may evolve as document compatibility improves.
 
-## Unreleased
+## 0.18.0 — 2026-12-22
 
 - Keep document recovery scoped to the selected file. Pause quick translation during connection changes and run connection tests only after the requested save succeeds.
 - Preserve reviewed Word numbers and check serialized runs. Skip detected hidden Word, Excel and Markdown content. Keep structured Excel headers and identified formula inputs unchanged and explain exclusions in the document preview.

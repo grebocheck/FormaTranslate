@@ -23,7 +23,7 @@ Screenshots use synthetic documents and manually entered English–Ukrainian tra
 
 Get the ZIP for your platform from **[GitHub Releases](https://github.com/grebocheck/FormaTranslate/releases)** and **extract the entire archive**. Python and a `.env` file are not needed.
 
-Version **0.17.0** provides Linux x86-64 and the complete Windows x86-64 candidate. A new macOS arm64 package is pending a native build. The earlier [0.16.1 macOS release](https://github.com/grebocheck/FormaTranslate/releases/tag/v0.16.1) does not include this release's expanded document formats or interface languages.
+Version **0.18.0** targets Linux x86-64 and the full Windows x86-64 candidate. The Windows build is tested under Wine and still needs native Windows validation. For Apple Silicon, the latest available [macOS build is 0.17.0](https://github.com/grebocheck/FormaTranslate/releases/tag/v0.17.0). It predates the new protections for hidden content and spreadsheet formulas. Use the current source if you need those fixes on macOS.
 
 - **Windows:** launch `Forma-windows-x86_64.exe` from the extracted folder. Candidate builds include `candidate` in the executable name. Keep `_internal` and all other files beside the executable when moving or updating it.
 - **Linux:** launch `Forma-linux-x86_64` from the extracted folder, keeping `_internal` and the other files together. If necessary, make it runnable with `chmod +x Forma-linux-x86_64`. The current Linux binary requires **glibc 2.43 or newer** (built on Ubuntu 26.04); use the source installation on older distributions.
