@@ -33,6 +33,7 @@ from forma.providers.request_layout import (
     explicit_cache_supported,
     split_common_payload,
 )
+from forma.providers.responses import response_text
 from forma.settings.config import Settings
 
 _PACING_LOCK = threading.Lock()
@@ -418,6 +419,10 @@ class Provider:
                         except (ValueError, RecursionError):
                             pass
                         if terminal_quota_error(self.settings, error_data):
+                            if self.settings.api_mode in ("chat", "responses"):
+                                raise FormaError(
+                                    "Вичерпано квоту API. Перевірте ліміти та баланс проєкту у провайдера."
+                                )
                             raise FormaError(
                                 "Вичерпано денну квоту Gemini або модель недоступна для цього тарифу. Перевірте ліміти проєкту в Google AI Studio."
                             )
@@ -659,22 +664,20 @@ class Provider:
 
     def _text(self, data: dict) -> str:
         if self.settings.api_mode == "responses":
-            if data.get("status") != "completed":
-                details = data.get("incomplete_details")
-                if data.get("status") == "incomplete" and isinstance(details, dict) and details.get("reason") == "max_output_tokens":
-                    raise CapacityError("output")
-                error = data.get("error")
-                if isinstance(error, dict) and error.get("code") == "context_length_exceeded":
-                    raise CapacityError("context")
+            error = data.get("error")
+            if isinstance(error, dict) and error.get("code") == "context_length_exceeded":
+                raise CapacityError("context")
+            try:
+                reason, text = response_text(data)
+            except ValueError:
                 raise FormaError(
                     "Відповідь моделі неповна. Зменште фрагменти або перевірте ліміт токенів провайдера."
-                )
-            values = [part for item in data.get("output", []) for part in item.get("content", [])]
-            if any(p.get("type") == "refusal" for p in values):
+                ) from None
+            if reason == "length":
+                raise CapacityError("output")
+            if reason == "content_filter":
                 raise FormaError("Модель відмовилась перекладати цей фрагмент.")
-            return "".join(
-                p.get("text", "") for p in values if p.get("type") == "output_text"
-            ).strip()
+            return text.strip()
         choice = data["choices"][0]
         message = choice["message"]
         if message.get("refusal"):

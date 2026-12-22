@@ -229,8 +229,8 @@ def translate_pdf(
         )
     if options.source_language == "auto":
         raise FormaError("Для PDF виберіть мову оригіналу: BabelDOC потребує явної мови.")
-    if settings.api_mode not in ("chat", "gemini", "anthropic"):
-        raise FormaError("BabelDOC використовує Chat Completions. Виберіть режим chat для PDF.")
+    if settings.api_mode not in ("chat", "responses", "gemini", "anthropic"):
+        raise FormaError("Режим API має бути chat, responses, gemini або anthropic.")
     start = time.monotonic()
     progress(2, "Перевіряємо PDF")
     with source.open("rb") as stream:

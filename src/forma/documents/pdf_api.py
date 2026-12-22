@@ -24,8 +24,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 
 from forma.accounting.context import current_attribution, usage_context
-from forma.accounting.usage import record_attempt
+from forma.accounting.usage import record_attempt, token_counts
 from forma.core.models import FormaError, Options
+from forma.documents.pdf_responses import responses_completion, responses_request
 from forma.providers.client import JobControl, retry_delay
 from forma.providers.protocol import (
     adapt_chat_request,
@@ -41,6 +42,8 @@ from forma.translation.quality import QUANTITY_UNIT_MESSAGE, quantity_units_conf
 MAX_BODY = 4 * 1024 * 1024
 MAX_RESPONSE = 8 * 1024 * 1024
 REASONING_MODELS = ("gpt-5", "gpt-6", "o1", "o3", "o4")
+_INVALID_REQUEST = "API відхилив параметри PDF-запиту. Перевірте модель, ліміт відповіді та режим міркування."
+_INVALID_RESPONSE = "API повернув некоректну відповідь PDF-перекладу. Перевірте модель і режим API."
 _CLASSIC_SYSTEM = "You are a professional,authentic machine translation engine."
 _CLASSIC_PREFIX = ";; Treat next line as plain text input and translate it into "
 _CLASSIC_SUFFIX = (
@@ -86,6 +89,8 @@ def completion_error(data: bytes) -> str:
                 )
             if reason == "content_filter" or (isinstance(message, dict) and message.get("refusal")):
                 return "API відмовив у перекладі фрагмента PDF. Неповний переклад не збережено."
+            if reason not in ("stop", None):
+                return _INVALID_RESPONSE
             if isinstance(message, dict) and "content" in message:
                 content = message["content"]
                 if not isinstance(content, str) or not content.strip():
@@ -278,6 +283,7 @@ class PDFAPI:
         self.usage_attribution = current_attribution()
         self.control = control if control is not None else JobControl(workers)
         self.native = settings.api_mode in ("gemini", "anthropic")
+        self.responses = settings.api_mode == "responses"
         self.closing = False
         self.fatal_error = ""
         self.upstream_base = api_base(settings) if self.native else provider_base(settings.base_url)
@@ -303,7 +309,7 @@ class PDFAPI:
             identity["instructions_sha256"] = hashlib.sha256(
                 settings.translation_instructions.encode()
             ).hexdigest()
-        if self.native:
+        if self.native or self.responses:
             identity.update(protocol=2, api_mode=settings.api_mode)
         # Keep previous Chat cache identities: pacing and the new provider UI
         # do not change those translations or justify paying to recreate them.
@@ -343,6 +349,20 @@ class PDFAPI:
     async def _forward(self, original):
         if self.closing:
             raise asyncio.CancelledError
+        if self.responses:
+            # Reject unsupported worker requests before taking a rate slot or
+            # recording an upstream attempt that never happened.
+            try:
+                body = responses_request(
+                    original, self.settings,
+                    reasoning_model=self.settings.model.startswith(REASONING_MODELS),
+                )
+            except ValueError:
+                with self.lock:
+                    self.fatal_error = _INVALID_REQUEST
+                return 400, b'{"error":{"message":"Unsupported PDF API request"}}', {}
+        else:
+            body = completion_body(original, self.settings)
         task = asyncio.current_task()
         with self.lock:
             self.tasks.add(task)
@@ -362,22 +382,15 @@ class PDFAPI:
                 )
                 accounted = False
                 try:
-                    body = completion_body(original, self.settings)
                     if self.native:
                         endpoint, body = adapt_chat_request(self.settings, body)
-                        authorization = request_headers(self.settings)
                     else:
-                        endpoint = self.upstream_base + "/chat/completions"
-                        authorization = (
-                            {"Authorization": f"Bearer {self.settings.api_key}"}
-                            if self.settings.api_key
-                            else {}
-                        )
+                        endpoint = self.upstream_base + ("/responses" if self.responses else "/chat/completions")
                     async with self.client.stream(
                         "POST",
                         endpoint,
                         json=body,
-                        headers=authorization,
+                        headers=request_headers(self.settings),
                     ) as response:
                         content = bytearray()
                         async for chunk in response.aiter_bytes():
@@ -388,12 +401,13 @@ class PDFAPI:
                         headers = _retry_headers(response.headers)
                     accounted = True
                     await asyncio.to_thread(self._record_attempt, data, status=status)
+                    self._usage(data)
                     if status == 429:
                         try:
                             error = json.loads(data)
                         except (ValueError, UnicodeError):
                             error = {}
-                        if self.native and terminal_quota_error(self.settings, error):
+                        if terminal_quota_error(self.settings, error):
                             with self.lock:
                                 self.fatal_error = (
                                     "Вичерпано квоту API для PDF-перекладу. "
@@ -406,7 +420,7 @@ class PDFAPI:
                                 headers["retry-after"] = str(hint)
                             self.control.defer_requests(self.rate_limit_key, delay)
                     fatal = {
-                        400: "API відхилив параметри PDF-запиту. Перевірте модель, ліміт відповіді та режим міркування.",
+                        400: _INVALID_REQUEST,
                         401: "API відхилив ключ для PDF-перекладу. Перевірте ключ у налаштуваннях.",
                         403: "API заборонив PDF-переклад. Перевірте доступ до вибраної моделі.",
                         404: "API не знайшов модель або адресу PDF-перекладу. Перевірте налаштування.",
@@ -414,17 +428,18 @@ class PDFAPI:
                     if fatal:
                         with self.lock:
                             self.fatal_error = fatal
-                    if self.native:
+                    if self.native or self.responses:
                         if 200 <= status < 300:
                             try:
-                                normalized = normalize_response(self.settings, json.loads(data))
+                                decoded = json.loads(data)
+                                normalized = (
+                                    responses_completion(decoded, self.settings.model)
+                                    if self.responses else normalize_response(self.settings, decoded)
+                                )
                                 data = json.dumps(normalized, ensure_ascii=False).encode()
-                            except (ValueError, TypeError, FormaError):
+                            except (ValueError, TypeError, RecursionError, FormaError):
                                 with self.lock:
-                                    self.fatal_error = (
-                                        "API повернув некоректну відповідь PDF-перекладу. "
-                                        "Перевірте модель і режим API."
-                                    )
+                                    self.fatal_error = _INVALID_RESPONSE
                                 status, data = (
                                     502,
                                     b'{"error":{"message":"Invalid response from PDF provider"}}',
@@ -434,7 +449,6 @@ class PDFAPI:
                             # or URLs. BabelDOC only needs an OpenAI-shaped error.
                             data = b'{"error":{"message":"PDF provider request failed"}}'
                     data = _redact(data, self.settings.api_key)
-                    self._usage(data)
                     incomplete = (
                         completion_error(data) or _classic_quantity_error(original, data)
                         if 200 <= status < 300 else ""
@@ -493,17 +507,20 @@ class PDFAPI:
             await asyncio.sleep(min(delay, 0.1))
 
     def _usage(self, data):
+        # Count the upstream envelope before conversion. Rejected translations
+        # can still be billed, and output already includes reasoning tokens.
         try:
-            usage = json.loads(data).get("usage", {})
-            inputs = usage.get("prompt_tokens", 0)
-            outputs = usage.get("completion_tokens", 0)
-            if not isinstance(inputs, int) or not isinstance(outputs, int):
+            decoded = json.loads(data)
+            if not isinstance(decoded, dict):
                 return
+            counts = token_counts(self.settings.api_mode, decoded)
+        except (ValueError, RecursionError):
+            return
+        if counts is not None:
+            inputs, _, outputs = counts
             with self.lock:
-                self.input_tokens += max(0, inputs)
-                self.output_tokens += max(0, outputs)
-        except (ValueError, AttributeError, TypeError):
-            pass
+                self.input_tokens += inputs
+                self.output_tokens += outputs
 
     def summary(self):
         with self.lock:

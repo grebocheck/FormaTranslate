@@ -273,8 +273,10 @@ def normalize_response(settings, data: dict) -> dict:
             reason = "stop"
         elif finish in {"max_tokens", "model_context_window_exceeded"}:
             reason = "length"
-        elif finish == "pause_turn":
-            reason = "pause_turn"
+        elif finish in {"pause_turn", "schema_enforcement_failed"}:
+            # Keep usage for paid but unusable completions. Neither the client
+            # nor the PDF bridge may treat their partial text as a translation.
+            reason = finish
         else:
             raise ValueError("Incomplete Claude response")
         for block in blocks:
@@ -342,11 +344,17 @@ def native_retry_delay(data) -> float | None:
 
 
 def terminal_quota_error(settings, data) -> bool:
-    """Daily/zero project quota cannot recover through a short retry loop."""
-    if settings.api_mode != "gemini" or not isinstance(data, dict):
+    """An exhausted balance or daily quota cannot recover through short retries."""
+    if not isinstance(data, dict):
         return False
     error = data.get("error")
-    details = error.get("details", []) if isinstance(error, dict) else []
+    if not isinstance(error, dict):
+        return False
+    if settings.api_mode in ("chat", "responses"):
+        return any(error.get(field) == "insufficient_quota" for field in ("code", "type"))
+    if settings.api_mode != "gemini":
+        return False
+    details = error.get("details", [])
     if not isinstance(details, list):
         return False
     for item in details:

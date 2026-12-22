@@ -782,6 +782,38 @@ def test_native_incomplete_response_is_not_accepted_even_when_json_is_valid(mode
         provider.close()
 
 
+@pytest.mark.parametrize("mode", ["chat", "responses"])
+@pytest.mark.parametrize("field", ["code", "type", "message"])
+def test_openai_quota_only_stops_retries_for_machine_fields(mode, field):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx.Response(
+                429, headers={"Retry-After": "0"},
+                json={"error": {field: "insufficient_quota", "details": "private"}},
+            )
+        if mode == "responses":
+            return httpx.Response(200, json={
+                "status": "completed",
+                "output": [{"content": [{"type": "output_text", "text": '{"segments":[]}'}]}],
+            })
+        return chat_response({"segments": []})
+
+    provider = Provider(settings(api_mode=mode), transport=httpx.MockTransport(handler))
+    try:
+        if field == "message":
+            assert provider.complete("Translate", {}, TRANSLATION_SCHEMA) == {"segments": []}
+            assert len(calls) == 2
+        else:
+            with pytest.raises(FormaError, match="баланс проєкту") as exc:
+                provider.complete("Translate", {}, TRANSLATION_SCHEMA)
+            assert len(calls) == 1 and "private" not in str(exc.value)
+    finally:
+        provider.close()
+
+
 def test_gemini_daily_quota_is_not_retried_and_does_not_echo_server_details():
     requests = []
 
