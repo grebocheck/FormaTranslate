@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from collections import defaultdict
 
 from forma.core.models import Issue
@@ -14,11 +15,15 @@ _REFERENCE = re.compile(
     r"|\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?[1-9]\d{0,6}:\$?[1-9]\d{0,6})(?![\w.(])",
     re.I,
 )
+_IDENTIFIER = re.compile(
+    r"(?<![\w.])(?:(?:'((?:[^']|'')+)'|([\w.]+))!)?([\w.]+)(?![\w.(])"
+)
 _TEXT_TEST = re.compile(
     r'[=<>"]|\b(?:[A-Z]*IFS?|[VHX]?LOOKUP|X?MATCH|EXACT|FIND|SEARCH|SWITCH|FILTER|'
     r'INDIRECT|OFFSET|SUBSTITUTE|REPLACE|LEFT|RIGHT|MID|LEN|UPPER|LOWER|TRIM|REGEX\w*)\s*\(', re.I,
 )
 _MAX_ROW, _MAX_COLUMN = 1048576, 16384
+_SHEET = (1, _MAX_ROW, 1, _MAX_COLUMN)
 _ZERO = re.compile(r"0+(?:\.0+)?")
 
 
@@ -51,21 +56,45 @@ def _hidden(element):
     return element.get("hidden", "").lower() in {"1", "true", "on"}
 
 
-def _hidden_formats(document):
-    """Excel's three separators with no display sections hide even text values."""
+def _hides_text(code):
+    """A fourth number-format section replaces text unless it displays the value."""
+    section = 0
+    quoted = False
+    escaped = False
+    for char in code:
+        if escaped:
+            escaped = False
+        elif char == '"':
+            quoted = not quoted
+        elif not quoted:
+            if char in "\\_*":
+                escaped = True
+            elif char == ";":
+                section += 1
+            elif section == 3 and char == "@":
+                return False
+    return section == 3
+
+
+def _hidden_formats(document, legacy):
     parts = document._related_parts("xl/workbook.xml", "styles")
     part = parts[0] if len(parts) == 1 else "xl/styles.xml"
     if part not in document.parts:
-        return set()
+        return set(), False
     styles = document._tree(part)
-    invisible = {
-        node.get("numFmtId") for node in styles.iter(f"{{{S}}}numFmt")
-        if node.get("formatCode", "").strip() == ";;;"
-    }
+    invisible = set()
+    extended = False
+    for node in styles.iter(f"{{{S}}}numFmt"):
+        code = node.get("formatCode", "").strip()
+        if code == ";;;":
+            invisible.add(node.get("numFmtId"))
+        elif not legacy and _hides_text(code):
+            invisible.add(node.get("numFmtId"))
+            extended = True
     return {
         str(index) for index, node in enumerate(styles.findall(f"{{{S}}}cellXfs/{{{S}}}xf"))
         if node.get("numFmtId") in invisible
-    }
+    }, extended
 
 
 class _Ranges:
@@ -85,10 +114,12 @@ class _Ranges:
             self.rows.add(top)
         elif left == right and top == 1 and bottom == _MAX_ROW:
             self.columns.add(left)
+        elif rectangle in self.areas or _SHEET in self.areas:
+            return
         elif len(self.areas) >= 256:
             # Keep scanning bounded for thousands of distinct lookup ranges.
             # Protect all text on this sheet if dependencies become too complex.
-            self.areas = {(1, _MAX_ROW, 1, _MAX_COLUMN)}
+            self.areas = {_SHEET}
         else:
             self.areas.add(rectangle)
 
@@ -107,10 +138,10 @@ class WorkbookProtection:
         self.hidden_parts = set()
         self.hidden = defaultdict(_Ranges)
         self.headers = defaultdict(_Ranges)
-        self.inputs = defaultdict(_Ranges)
         self.tables = {}
-        self.aliases = {}
-        self.hidden_formats = _hidden_formats(document)
+        # An explicit v19 projection is only used to reopen a historical report.
+        self.legacy = document.extraction_profile == 19
+        self.hidden_formats, self.extended = _hidden_formats(document, self.legacy)
         self.excluded = set()
         self.issues = []
         names = {name.casefold(): part for part, name in sheet_names.items()}
@@ -129,17 +160,9 @@ class WorkbookProtection:
                 self._visibility(part, tree)
                 for table in document._related_parts(part, "table"):
                     self._header(part, document._tree(table).getroot())
-        definitions = {
-            node.get("name", "").casefold(): node.text or ""
-            for node in workbook.iter(f"{{{S}}}definedName")
-        }
-        for part in sheets:
-            # A hidden sheet can still have formulas that use visible inputs.
-            for index, formula in enumerate(document._tree(part).iter(f"{{{S}}}f")):
-                if index % 1024 == 0:
-                    document.check_cancel()
-                self._formula(part, formula, names, definitions)
-        self._follow_aliases()
+        dependencies = _FormulaInputs(document, workbook, sheets, names, self.tables, self.legacy)
+        self.inputs = dependencies.inputs
+        self.extended |= dependencies.extended
 
         hidden = bool(self.hidden_parts or self.hidden)
         headers, inputs = False, False
@@ -190,21 +213,29 @@ class WorkbookProtection:
         if default is not None and default.get("zeroHeight") in {"1", "true"}:
             self.hidden_parts.add(part)
             return
+        inherited = _Ranges()
         for row in tree.iter(f"{{{S}}}row"):
-            if _hidden(row) or _ZERO.fullmatch(row.get("ht", "")):
+            hidden = _hidden(row) or _ZERO.fullmatch(row.get("ht", ""))
+            if hidden or not self.legacy and row.get("s") in self.hidden_formats:
                 if not row.get("r", "").isdecimal():
                     self.hidden_parts.add(part)
                     return
                 number = int(row.get("r"))
-                self.hidden[part].add((number, number, 1, _MAX_COLUMN))
+                region = self.hidden[part] if hidden else inherited
+                region.add((number, number, 1, _MAX_COLUMN))
         for column in tree.iter(f"{{{S}}}col"):
-            if _hidden(column) or _ZERO.fullmatch(column.get("width", "")):
-                self.hidden[part].add((1, _MAX_ROW, int(column.get("min", "1")),
-                                       int(column.get("max", str(_MAX_COLUMN)))))
+            hidden = _hidden(column) or _ZERO.fullmatch(column.get("width", ""))
+            if hidden or not self.legacy and column.get("style") in self.hidden_formats:
+                region = self.hidden[part] if hidden else inherited
+                region.add((1, _MAX_ROW, int(column.get("min", "1")),
+                            int(column.get("max", str(_MAX_COLUMN)))))
         if self.hidden_formats:
+            self.extended |= inherited.contains(None)
             for cell in tree.iter(f"{{{S}}}c"):
-                if cell.get("s", "0") in self.hidden_formats:
-                    position = self._position(cell.get("r", ""))
+                position = self._position(cell.get("r", ""))
+                if cell.get("s", "0") in self.hidden_formats or (
+                    cell.get("s") is None and inherited.contains(position)
+                ):
                     if position is None:
                         self.hidden_parts.add(part)
                         return
@@ -222,46 +253,120 @@ class WorkbookProtection:
             top, bottom, left, right = bounds
             self.headers[part].add((top, min(bottom, top + count - 1), left, right))
 
-    def _formula(self, part, node, names, definitions):
+    @staticmethod
+    def _position(address):
+        match = _CELL.fullmatch(address)
+        return (int(match[2]), _column(match[1])) if match else None
+
+    def hidden_comment(self, part, address):
+        return part in self.hidden and self.hidden[part].contains(self._position(address))
+
+
+class _FormulaInputs:
+    """Follow operands of text tests through formulas and names, once per dependency."""
+
+    def __init__(self, document, workbook, sheets, names, tables, legacy):
+        self.legacy = legacy
+        self.extended = False
+        self.names = names
+        self.tables = tables
+        self.inputs = defaultdict(_Ranges)
+        self.pending = []
+        self.formulas = defaultdict(dict)
+        self.shared = {}
+        self.processed_names = set()
+        self.processed_ranges = set()
+        self.indexes = {}
+        self.definitions = {}
+        owners = [names.get(node.get("name", "").casefold()) for node in workbook.iter(f"{{{S}}}sheet")]
+        for node in workbook.iter(f"{{{S}}}definedName"):
+            scope = node.get("localSheetId", "")
+            owner = owners[int(scope)] if not legacy and scope.isdecimal() and int(scope) < len(owners) else None
+            self.definitions[owner, node.get("name", "").casefold()] = node
+        for part in sheets:
+            # Even a hidden worksheet may consume an input on a visible one.
+            for index, node in enumerate(document._tree(part).iter(f"{{{S}}}f")):
+                if index % 1024 == 0:
+                    document.check_cancel()
+                text = node.text or ""
+                if node.get("t") == "shared" and text:
+                    self.shared[part, node.get("si")] = node
+                if _TEXT_TEST.search(text):
+                    self.pending.append((part, node))
+                else:
+                    if legacy:
+                        alias = _REFERENCE.fullmatch(text.strip())
+                        if not alias or not _CELL.fullmatch(alias[3]):
+                            continue
+                    position = WorkbookProtection._position(node.getparent().get("r", ""))
+                    if position:
+                        self.formulas[part][position] = node
+
+        count = 0
+        while self.pending:
+            if count % 1024 == 0:
+                document.check_cancel()
+            count += 1
+            part, node = self.pending.pop()
+            if node.get("t") == "shared":
+                node = self.shared.pop((part, node.get("si")), None)
+                if node is None:
+                    continue
+            self._formula(part, node)
+
+    def _formula(self, part, node):
         formula = node.text or ""
         if not _TEXT_TEST.search(formula):
             alias = _REFERENCE.fullmatch(formula.strip())
-            if alias:
-                address = self._position(node.getparent().get("r", ""))
-                reference = self._position(alias[3])
-                owner = self._owner(part, alias, names)
-                if address and reference and owner:
-                    self.aliases[part, address] = owner, reference
-            return
-        # Preserve operands, not string constants that happen to look like
-        # references. INDIRECT with a literal address is a special case.
+            if alias and _CELL.fullmatch(alias[3]) and (self.legacy or node.get("t") != "shared"):
+                self._references(part, formula)
+                return
+            self.extended = True
+        # Preserve operands, not string constants that look like references.
         expression = re.sub(r'"(?:[^"]|"")*"', '""', formula)
         literal = list(re.finditer(r'\bINDIRECT\s*\(\s*"([^"]+)"\s*[,)]', formula, re.I))
         for match in literal:
-            self._references(part, match[1], names)
+            self._references(part, match[1])
         if (len(literal) < len(re.findall(r'\bINDIRECT\s*\(', expression, re.I))
                 or re.search(r'\bOFFSET\s*\(', expression, re.I)):
-            # The actual address may be computed from other cells at runtime.
-            # Preserve local text rather than guessing a single operand.
-            self.inputs[part].add((1, _MAX_ROW, 1, _MAX_COLUMN))
-        if definitions or self.tables:
-            for identifier in set(re.findall(r"[\w.]+", expression.casefold())):
-                if identifier in definitions:
-                    self._references(part, definitions[identifier], names)
+            self._protect(part, _SHEET)
+        if self.definitions or self.tables:
+            if self.legacy:
+                identifiers = ((part, value) for value in re.findall(r"[\w.]+", expression.casefold()))
+            else:
+                identifiers = ((self._owner(part, m), m[3].casefold()) for m in _IDENTIFIER.finditer(expression))
+            for owner, identifier in identifiers:
+                if not owner:
+                    continue
+                key = owner, identifier
+                definition = self.definitions.get(key, self.definitions.get((None, identifier)))
+                if definition is not None and key not in self.processed_names:
+                    self.processed_names.add(key)
+                    if self.legacy:
+                        self._references(owner, definition.text or "")
+                    else:
+                        self.extended = True
+                        self.pending.append((owner, definition))
                 if identifier in self.tables:
-                    owner, bounds = self.tables[identifier]
-                    self.inputs[owner].add(bounds)
-        if "[@" in expression:
-            # An unqualified structured reference belongs to the current table.
+                    self._protect(*self.tables[identifier])
+        if self.legacy and "[@" in expression:
             for owner, bounds in self.tables.values():
                 if owner == part:
-                    self.inputs[owner].add(bounds)
+                    self._protect(owner, bounds)
+        elif not self.legacy and "[" in expression:
+            # Unqualified column references such as [Status] belong to the host table.
+            position = WorkbookProtection._position(node.getparent().get("r", ""))
+            self.extended = True
+            for owner, bounds in self.tables.values():
+                top, bottom, left, right = bounds
+                if owner == part and position and top <= position[0] <= bottom and left <= position[1] <= right:
+                    self._protect(owner, bounds)
         shared = _rectangle(node.get("ref", "")) if node.get("t") == "shared" else None
-        self._references(part, expression, names, shared)
+        self._references(part, expression, shared)
 
-    def _references(self, part, expression, names, shared=None):
+    def _references(self, part, expression, shared=None):
         for match in _REFERENCE.finditer(expression):
-            owner = self._owner(part, match, names)
+            owner = self._owner(part, match)
             bounds = _rectangle(match[3])
             if owner and bounds:
                 if shared:
@@ -270,32 +375,44 @@ class WorkbookProtection:
                     top, bottom, left, right = bounds
                     bounds = (top, bottom + shared[1] - shared[0],
                               left, right + shared[3] - shared[2])
-                self.inputs[owner].add(bounds)
+                self._protect(owner, bounds)
 
-    @staticmethod
-    def _owner(part, match, names):
+    def _owner(self, part, match):
         sheet = (match[1] or match[2] or "").replace("''", "'")
-        return names.get(sheet.casefold()) if sheet else part
+        return self.names.get(sheet.casefold()) if sheet else part
 
-    def _follow_aliases(self):
-        """Follow plain references behind comparisons without chasing cycles."""
-        pending = [
-            (part, position) for part, position in self.aliases
-            if part in self.inputs and self.inputs[part].contains(position)
-        ]
-        while pending:
-            target = self.aliases.pop(pending.pop(), None)
-            if target is not None:
-                part, position = target
-                self.inputs[part].singles.add(position)
-                if target in self.aliases:
-                    pending.append(target)
-        self.aliases.clear()
-
-    @staticmethod
-    def _position(address):
-        match = _CELL.fullmatch(address)
-        return (int(match[2]), _column(match[1])) if match else None
-
-    def hidden_comment(self, part, address):
-        return part in self.hidden and self.hidden[part].contains(self._position(address))
+    def _protect(self, part, bounds):
+        """Visit only existing formulas, never materialize all cells of a reference."""
+        self.inputs[part].add(bounds)
+        formulas = self.formulas.get(part)
+        if not formulas:
+            return
+        top, bottom, left, right = bounds
+        if top == bottom and left == right:
+            node = formulas.pop((top, left), None)
+            if node is not None:
+                self.pending.append((part, node))
+            return
+        if _SHEET in self.inputs[part].areas:
+            self.pending.extend((part, node) for node in formulas.values())
+            formulas.clear()
+            return
+        if (part, bounds) in self.processed_ranges:
+            return
+        self.processed_ranges.add((part, bounds))
+        # Index by the shorter dimension, so an entire column only visits
+        # that column's formulas. Unrelated calculations remain translatable.
+        by_column = right - left < bottom - top
+        key = part, by_column
+        if key not in self.indexes:
+            self.indexes[key] = sorted((col, row) for row, col in formulas) if by_column else sorted(formulas)
+        positions = self.indexes[key]
+        first, last = ((left, top), (right, bottom)) if by_column else ((top, left), (bottom, right))
+        for index in range(bisect_left(positions, first), len(positions)):
+            point = positions[index]
+            if point > last:
+                break
+            if first[1] <= point[1] <= last[1]:
+                node = formulas.pop(point[::-1] if by_column else point, None)
+                if node is not None:
+                    self.pending.append((part, node))

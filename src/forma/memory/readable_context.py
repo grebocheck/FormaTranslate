@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 
+from forma.core.formats import XLSX_PROTECTED_PROFILES
 from forma.documents.ooxml import S, W
 from forma.memory.context import _ancestor, _cells, _digest
 
@@ -161,7 +162,7 @@ def readable_context(document, segment) -> str:
         facts = {**full, "context": excerpt(full["context"], 1400),
                  "neighbors": [excerpt(text, 700) for text in full["neighbors"]]}
         return _packed(full, facts)
-    if document.extraction_profile == 19:
+    if document.extraction_profile in XLSX_PROTECTED_PROFILES:
         # Do not rebuild raw neighbors or formulas from excluded sheet data.
         # The identity separately binds the full workbook context by digest.
         return _packed(segment.context, segment.context)

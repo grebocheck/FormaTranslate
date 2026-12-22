@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 
 from forma.core.models import FormaError
 from forma.documents.ooxml import NS, A, W, parse_xml
@@ -26,9 +27,50 @@ def _style_id(parent, path):
     return node.get(_VALUE) if node is not None else None
 
 
+def _conditional_text(table, conditions):
+    """Honor the table's enabled header, footer and edge-column styles."""
+    look = table.find("w:tblPr/w:tblLook", NS)
+
+    def enabled(name, bit, *, negative=False):
+        if look is None:
+            return True
+        flag = look.get(f"{{{W}}}{name}")
+        if flag is not None:
+            return (flag.lower() in {"1", "true", "on"}) != negative
+        try:
+            return bool(int(look.get(_VALUE, ""), 16) & bit) != negative
+        except ValueError:
+            return True
+
+    if ("wholeTable" in conditions
+            or conditions & {"band1Horz", "band2Horz"} and enabled("noHBand", 512, negative=True)
+            or conditions & {"band1Vert", "band2Vert"} and enabled("noVBand", 1024, negative=True)):
+        # Exact banding depends on inherited stripe widths and merged cells.
+        yield from table.iter(*_TEXT)
+        return
+    rows = [row for row in table.iter(f"{{{W}}}tr")
+            if next(row.iterancestors(f"{{{W}}}tbl"), None) is table]
+    for index, row in enumerate(rows):
+        first = index == 0 and enabled("firstRow", 32)
+        last = index == len(rows) - 1 and enabled("lastRow", 64)
+        if (first and "firstRow" in conditions) or (last and "lastRow" in conditions):
+            yield from row.iter(*_TEXT)
+            continue
+        cells = [cell for cell in row.iter(f"{{{W}}}tc")
+                 if next(cell.iterancestors(f"{{{W}}}tr"), None) is row]
+        for cell, key, flag, bit, north, south in (
+            (0, "firstCol", "firstColumn", 128, "nwCell", "swCell"),
+            (-1, "lastCol", "lastColumn", 256, "neCell", "seCell"),
+        ):
+            masked = key in conditions or first and north in conditions or last and south in conditions
+            if cells and masked and enabled(flag, bit):
+                yield from cells[cell].iter(*_TEXT)
+
+
 def hidden_nodes(document, parts):
     """Resolve inherited run/paragraph visibility conservatively before extraction."""
     hidden_styles, descendants, default_styles = set(), {}, {}
+    conditional_styles = defaultdict(set)
     defaults = False
     parts_with_styles = document._related_parts("word/document.xml", "styles")
     style_part = parts_with_styles[0] if len(parts_with_styles) == 1 else "word/styles.xml"
@@ -44,13 +86,25 @@ def hidden_nodes(document, parts):
             descendants.setdefault(_style_id(style, "w:basedOn"), []).append(key)
             if _hidden(style.find("w:rPr", NS)):
                 hidden_styles.add(key)
+            if document.extraction_profile != 18:
+                for condition in style.findall("w:tblStylePr", NS):
+                    if _hidden(condition.find("w:rPr", NS)) or _enabled(condition.find("w:trPr/w:hidden", NS)):
+                        conditional_styles[key].add(condition.get(f"{{{W}}}type", "wholeTable"))
         pending = list(hidden_styles)
         while pending:
             for child in descendants.get(pending.pop(), ()):
                 if child not in hidden_styles:
                     hidden_styles.add(child)
                     pending.append(child)
+        pending = list(conditional_styles)
+        while pending:
+            key = pending.pop()
+            for child in descendants.get(key, ()):
+                if not conditional_styles[key] <= conditional_styles[child]:
+                    conditional_styles[child].update(conditional_styles[key])
+                    pending.append(child)
     result = set()
+    conditional = set()
     for part in parts:
         nodes = document._tree(part).iter(f"{{{W}}}r", f"{{{W}}}p", f"{{{W}}}tr", f"{{{W}}}tbl")
         for index, node in enumerate(nodes):
@@ -69,11 +123,13 @@ def hidden_nodes(document, parts):
             elif node.tag == f"{{{W}}}tbl":
                 style = _style_id(node, "w:tblPr/w:tblStyle") or default_styles.get("table")
                 omitted = style in hidden_styles
+                if not omitted and style in conditional_styles:
+                    conditional.update(_conditional_text(node, conditional_styles[style]))
             else:
                 omitted = _enabled(node.find("w:trPr/w:hidden", NS))
             if omitted:
                 result.update(node.iter(*_TEXT))
-    return result
+    return result | conditional, bool(conditional - result)
 
 
 def localize_numeric_cells(document, editable):

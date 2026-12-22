@@ -18,7 +18,13 @@ from zipfile import BadZipFile, ZipFile
 
 from lxml import etree
 
-from forma.core.formats import get_format
+from forma.core.formats import (
+    WORD_CHART_PROFILES,
+    WORD_HIDDEN_PROFILES,
+    XLSX_CELL_PROFILES,
+    XLSX_PROTECTED_PROFILES,
+    get_format,
+)
 from forma.core.models import ISSUE_EXPLANATIONS, FormaError, Issue, Segment, plain_text
 from forma.translation.quality import immutable_spans
 
@@ -138,7 +144,7 @@ class OfficeDocument:
         self.extraction_profile = extraction_profile or {".pptx": 4, ".xlsx": 2, ".docx": 3}[suffix]
         if suffix == ".docx" and self.extraction_profile == 2:
             self.extraction_profile = 1
-        self._protect_office = extraction_profile in {None, 18, 19}
+        self._protect_office = extraction_profile in (None, *WORD_HIDDEN_PROFILES, *XLSX_PROTECTED_PROFILES)
         self.hidden_nodes = set()
         self.chart_labels = None
         try:
@@ -216,10 +222,10 @@ class OfficeDocument:
         if any(start == 0 and end == len(plain) for start, end, _ in immutable_spans(plain)):
             return
         sid = f"{part}#{len(self.segments)}"
-        if self.extraction_profile in {2, 19}:
+        if self.extraction_profile in XLSX_CELL_PROFILES:
             sid = f"xlsx-v{self.extraction_profile}:" + sid
-        elif self.extraction_profile == 18:
-            sid = "docx-v18:" + sid
+        elif self.extraction_profile in WORD_HIDDEN_PROFILES:
+            sid = f"docx-v{self.extraction_profile}:" + sid
         elif self.extraction_profile == 4:
             sid = "pptx-v4:" + sid
         self.segments.append(Segment(sid, location, source, context))
@@ -242,9 +248,9 @@ class OfficeDocument:
             if self._protect_office:
                 from forma.documents.word_protection import hidden_nodes
 
-                self.hidden_nodes = hidden_nodes(self, word_parts)
+                self.hidden_nodes, conditional = hidden_nodes(self, word_parts)
                 if self.hidden_nodes:
-                    self.extraction_profile = 18
+                    self.extraction_profile = 20 if conditional or self.extraction_profile == 20 else 18
                     self._hidden_content_issue()
             word_parts = set(word_parts)
             for part in self.parts:
@@ -256,7 +262,7 @@ class OfficeDocument:
                         chart_parts.append(part)
                         if self.extraction_profile == 1 and self._chart_data_labels(part):
                             chart_data_labels = True
-            if self.extraction_profile in {3, 18}:
+            if self.extraction_profile in WORD_CHART_PROFILES:
                 from forma.documents.charts import ChartLabels
 
                 self.chart_labels = ChartLabels(self, chart_parts)
@@ -467,11 +473,11 @@ class OfficeDocument:
 
             protection = WorkbookProtection(self, workbook, sheet_names, sheets)
             if protection.active:
-                self.extraction_profile = 19
+                self.extraction_profile = 21 if protection.extended or self.extraction_profile == 21 else 19
                 if protection.has_hidden:
                     self._hidden_content_issue()
                 self.issues.extend(protection.issues)
-        per_cell = self.extraction_profile in {2, 19}
+        per_cell = self.extraction_profile in XLSX_CELL_PROFILES
         shared_part = "xl/sharedStrings.xml"
         shared_items = (
             list(self._tree(shared_part).iter(f"{{{S}}}si")) if shared_part in self.parts else []
@@ -634,7 +640,7 @@ class OfficeDocument:
         coordinates = {}
         for cell in tree.iter(f"{{{S}}}c"):
             if cell in excluded or (
-                self.extraction_profile == 19 and cell.find(f"{{{S}}}f") is not None
+                self.extraction_profile in XLSX_PROTECTED_PROFILES and cell.find(f"{{{S}}}f") is not None
             ):
                 continue
             address = cell.get("r", "")

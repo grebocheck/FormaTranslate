@@ -14,7 +14,7 @@ from xml.sax.saxutils import escape
 
 from lxml import etree
 
-from forma.core.formats import get_format
+from forma.core.formats import WORD_CHART_PROFILES, XLSX_CELL_PROFILES, get_format
 from forma.core.models import FormaError, Segment, TranslationResult, plain_text
 from forma.documents.ooxml import A, OfficeDocument, S, Target, W
 from forma.documents.review import SEGMENT_CHECK_CODES
@@ -205,7 +205,7 @@ def _locate_target(original: OfficeDocument, current: OfficeDocument, target: Ta
             raise FormaError("Структура перекладеного документа змінилася; зіставлення редактури небезпечне.")
         part, node = group.nodes[0]
         return Target(part, [node], chart_key=target.chart_key)
-    if original.extraction_profile in {2, 19} and target.cell is not None:
+    if original.extraction_profile in XLSX_CELL_PROFILES and target.cell is not None:
         worksheet = original._tree(target.worksheet_part)
         current_worksheet = current._tree(target.worksheet_part)
         namespaces = {key: value for key, value in worksheet.getroot().nsmap.items() if key}
@@ -248,7 +248,7 @@ def _locate_target(original: OfficeDocument, current: OfficeDocument, target: Ta
 
     return Target(
         target.part, [locate(n) for n in target.nodes], [locate(n) for n in target.markers],
-        cell=cell if original.extraction_profile in {2, 19} and target.cell is not None else None,
+        cell=cell if original.extraction_profile in XLSX_CELL_PROFILES and target.cell is not None else None,
         worksheet_part=target.worksheet_part, original_shared_index=target.original_shared_index,
     )
 
@@ -374,7 +374,7 @@ def _export(source, output, report, edits, folder, expected_report_fingerprint, 
     current = OfficeDocument(output, extraction_profile=previous.extraction_profile)
     if previous.extraction_profile == 4 and original.presentation_slides != current.presentation_slides:
         raise FormaError("Структура перекладеного документа змінилася; зіставлення редактури небезпечне.")
-    if previous.extraction_profile in {3, 18} and (
+    if previous.extraction_profile in WORD_CHART_PROFILES and (
         original.chart_labels is None or not original.chart_labels.compatible_layout(current.chart_labels)
     ):
         raise FormaError("Структура перекладеного документа змінилася; зіставлення редактури небезпечне.")
@@ -420,11 +420,11 @@ def _export(source, output, report, edits, folder, expected_report_fingerprint, 
                 raise FormaError("Змінилися посилання на примітки книги; редактуру не застосовано.")
     shared_cells = frozenset(
         (target.worksheet_part, target.cell.get("r")) for target in original.targets.values()
-        if original.extraction_profile in {2, 19} and target.cell is not None and target.original_shared_index is not None
+        if original.extraction_profile in XLSX_CELL_PROFILES and target.cell is not None and target.original_shared_index is not None
     )
     shared_part = "xl/sharedStrings.xml"
     for part in parts:
-        if part == shared_part and original.extraction_profile in {2, 19}:
+        if part == shared_part and original.extraction_profile in XLSX_CELL_PROFILES:
             # Per-use output appends rich-text clones. Original SI entries,
             # including values used by formula caches, must stay untouched.
             before = list(original._tree(part).iter(f"{{{S}}}si"))

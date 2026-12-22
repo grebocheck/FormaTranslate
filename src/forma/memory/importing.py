@@ -10,6 +10,7 @@ from pathlib import Path
 
 from lxml import etree
 
+from forma.core.formats import WORD_CHART_PROFILES, WORD_HIDDEN_PROFILES
 from forma.core.models import FormaError, Options, Segment, TranslationResult, plain_text
 from forma.documents.editor import _locate_target, _shape, _target_markup
 from forma.documents.ooxml import OfficeDocument
@@ -166,12 +167,12 @@ def _verify(source, output, report, expected_report_fingerprint=None) -> _Verifi
         # Legacy reports stay locally editable, but their hidden runs cannot
         # become candidates for future provider requests.
         original = OfficeDocument(source)
-        if original.extraction_profile == 18 and previous.extraction_profile != 18:
+        if original.extraction_profile in WORD_HIDDEN_PROFILES and previous.extraction_profile != original.extraction_profile:
             raise FormaError(_MISMATCH)
         if original.extraction_profile != previous.extraction_profile:
             original = OfficeDocument(source, extraction_profile=previous.extraction_profile)
         current = OfficeDocument(output, extraction_profile=previous.extraction_profile)
-        if previous.extraction_profile in {3, 18} and (
+        if previous.extraction_profile in WORD_CHART_PROFILES and (
             original.chart_labels is None or not original.chart_labels.compatible_layout(current.chart_labels)
         ):
             raise FormaError(_MISMATCH)

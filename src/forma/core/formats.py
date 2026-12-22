@@ -29,12 +29,19 @@ class FormatCapabilities:
         return self.suffix[1:].upper()
 
 
+# New projections keep old report IDs usable for local review. Checkpoints
+# and memory identities include the exact extraction profile.
+WORD_HIDDEN_PROFILES = (18, 20)
+WORD_CHART_PROFILES = (3, *WORD_HIDDEN_PROFILES)
+XLSX_PROTECTED_PROFILES = (19, 21)
+XLSX_CELL_PROFILES = (2, *XLSX_PROTECTED_PROFILES)
+
 DOCUMENT_FORMATS = (
     FormatCapabilities(".docx", office=True, page_preview=True, manual_export=True,
                        memory=True, memory_import=True, memory_approval=True, recovery=True,
-                       pdf_filter="writer_pdf_Export", extraction_profiles=(1, 3, 18)),
+                       pdf_filter="writer_pdf_Export", extraction_profiles=(1, *WORD_CHART_PROFILES)),
     FormatCapabilities(".xlsx", office=True, manual_export=True, memory=True,
-                       recovery=True, extraction_profiles=(1, 2, 19)),
+                       recovery=True, extraction_profiles=(1, *XLSX_CELL_PROFILES)),
     FormatCapabilities(".pptx", office=True, page_preview=True, manual_export=True,
                        memory=True, recovery=True, pdf_filter="impress_pdf_Export",
                        extraction_profiles=(4,)),

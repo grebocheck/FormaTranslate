@@ -63,7 +63,7 @@ def document_reference_findings(segments, translations):
     by_source, by_target = defaultdict(list), defaultdict(list)
     for segment in segments:
         part, separator, _ = segment.id.partition("#")
-        if not separator or not part.removeprefix("docx-v18:").startswith("word/"):
+        if not separator or not re.match(r"^(?:docx-v(?:18|20):)?word/", part):
             continue
         source_label = _label(segment.source, source=True)
         target = translations.get(segment.id, "")
@@ -103,7 +103,7 @@ def check_document_references(segments, translations):
 def reference_label_choice(segment_id, source, translation):
     """The current explicit heading label a reviewer can choose for its peers."""
     part, separator, _ = segment_id.partition("#")
-    if not separator or not part.removeprefix("docx-v18:").startswith("word/") or not _label(source, source=True):
+    if not separator or not re.match(r"^(?:docx-v(?:18|20):)?word/", part) or not _label(source, source=True):
         return ""
     if not _label(translation):
         return ""

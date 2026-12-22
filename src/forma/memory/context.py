@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 
+from forma.core.formats import WORD_HIDDEN_PROFILES, XLSX_CELL_PROFILES
 from forma.core.models import Segment
 from forma.documents.ooxml import A, OfficeDocument, S, W
 
@@ -162,12 +163,12 @@ def segment_role(document: OfficeDocument, segment: Segment) -> str:
     role = {"format": document.path.suffix.lower(), "part": part}
     if document.extraction_profile == 4:
         role.update(document.presentation_roles[segment.id], extraction_profile=4)
-    if document.path.suffix.lower() == ".xlsx" and document.extraction_profile in {2, 19}:
+    if document.path.suffix.lower() == ".xlsx" and document.extraction_profile in XLSX_CELL_PROFILES:
         role["extraction_profile"] = document.extraction_profile
         if getattr(target, "worksheet_part", None):
             role["part"] = re.sub(r"\d+(?=\.xml$)", "", target.worksheet_part)
-    if document.extraction_profile == 18:
-        role["extraction_profile"] = 18
+    if document.extraction_profile in WORD_HIDDEN_PROFILES:
+        role["extraction_profile"] = document.extraction_profile
     role["markers"] = [(node.tag, sorted(node.attrib.items())) for node in target.markers]
     node = target.nodes[0]
     if document.path.suffix.lower() == ".docx":
@@ -209,7 +210,7 @@ def segment_context(document: OfficeDocument, segment: Segment) -> str:
         return json.dumps({"context": segment.context,
                            "full_context_sha256": _digest(document.presentation_contexts[segment.id])},
                           ensure_ascii=False, sort_keys=True)
-    if document.path.suffix.lower() == ".xlsx" and document.extraction_profile in {2, 19} and getattr(target, "cell", None) is not None:
+    if document.path.suffix.lower() == ".xlsx" and document.extraction_profile in XLSX_CELL_PROFILES and getattr(target, "cell", None) is not None:
         contexts, fallback = _xlsx_contexts(document)
         full = {"local": segment.context, "worksheet_context": contexts.get(target.cell, fallback)}
         return json.dumps({"context": segment.context, "full_context_sha256": _digest(full)}, ensure_ascii=False, sort_keys=True)
@@ -269,7 +270,7 @@ def scoped_segment_context(document: OfficeDocument, segment: Segment) -> str:
         "scope_sha256": scope.sha256, "scope_prompt": scope.prompt, "role_sha256": role,
         "full_context_sha256": _digest({"version": 2, "local": previous["full_context_sha256"], "selected": selected, "scope": scope.sha256, "role": role}),
     }
-    if document.extraction_profile in {2, 4, 18, 19} or document.engine in {"forma-text", "forma-odf", "forma-epub"}:
+    if document.extraction_profile in (4, *WORD_HIDDEN_PROFILES, *XLSX_CELL_PROFILES) or document.engine in {"forma-text", "forma-odf", "forma-epub"}:
         value["extraction_profile"] = document.extraction_profile
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
 
