@@ -14,12 +14,9 @@ from platformdirs import user_data_path
 
 from forma.core.models import FormaError, valid_profile_text, validate_instructions
 from forma.persistence.files import atomic_json
-from forma.settings.defaults import (
-    OPENAI_BASE_URL,
-    OPENAI_REVIEW_MODEL,
-    OPENAI_TRANSLATION_MODEL,
-    official_openai_profile,
-)
+from forma.providers.presets import PRESET_IDS, preset_settings
+from forma.settings.connection import same_connection
+from forma.settings.defaults import OPENAI_BASE_URL
 
 STRING_PREFERENCES = {
     "base_url",
@@ -50,7 +47,7 @@ NUMBER_PREFERENCES = {
     "parallel_documents",
     "requests_per_minute",
 }
-BOOL_PREFERENCES = {"abbyy_extended_cli_confirmed"}
+BOOL_PREFERENCES = {"abbyy_extended_cli_confirmed", "remember_key"}
 _preferences_lock = threading.RLock()
 ENV_FIELDS = {
     "base_url": "OPENAI_BASE_URL",
@@ -70,6 +67,58 @@ ENV_FIELDS = {
     "provider_preset": "FORMA_PROVIDER_PRESET",
     "requests_per_minute": "FORMA_REQUESTS_PER_MINUTE",
 }
+
+
+def _environment_connection(values) -> tuple[str, str, str]:
+    """Resolve a named CLI profile without moving any key to a new service."""
+    preset = preset_settings(values.get("FORMA_PROVIDER_PRESET", ""))
+    mode = values.get("FORMA_API_MODE") or preset.get("api_mode", "chat")
+    base = values.get("OPENAI_BASE_URL")
+    if not base:
+        route = preset if preset.get("api_mode") == mode else preset_settings(mode)
+        base = route.get("base_url", OPENAI_BASE_URL)
+
+    # The legacy generic key belongs to the explicitly configured route or
+    # OpenAI. Only a provider-specific key can follow a matching named preset.
+    original_mode = values.get("FORMA_API_MODE") or "chat"
+    original_base = values.get("OPENAI_BASE_URL") or preset_settings(original_mode).get(
+        "base_url", OPENAI_BASE_URL
+    )
+    original = same_connection(base, mode, original_base, original_mode)
+    native = {
+        "gemini": values.get("GEMINI_API_KEY") or values.get("GOOGLE_API_KEY"),
+        "anthropic": values.get("ANTHROPIC_API_KEY"),
+    }.get(mode)
+    if native and (original or (preset and same_connection(base, mode, preset["base_url"], preset["api_mode"]))):
+        return base, mode, native
+    return base, mode, (values.get("OPENAI_API_KEY") or "") if original else ""
+
+
+def _apply_connection_defaults(fields, preferences, values):
+    # A saved/explicit model (including a blank) describes an existing setup.
+    # Never add a different editor or an effort level to a user-selected model.
+    if "model" in preferences or ("OPENAI_MODEL" in values and not values.get("FORMA_PROVIDER_PRESET")):
+        return
+    identifier = fields["provider_preset"]
+    if "provider_preset" not in preferences and "FORMA_PROVIDER_PRESET" not in values:
+        mode = fields["api_mode"]
+        if mode in {"gemini", "anthropic"} and "api_mode" in preferences:
+            # Don't turn an incomplete legacy native profile into a billable one.
+            return
+        identifier = mode if mode in {"gemini", "anthropic"} else "openai"
+    preset = preset_settings(identifier)
+    if not preset or not same_connection(
+        fields["base_url"], fields["api_mode"], preset["base_url"], preset["api_mode"]
+    ):
+        return
+    fields["provider_preset"] = identifier
+    for name, default in preset.items():
+        if "OPENAI_MODEL" in values and name not in {
+            "timeout", "max_parallel_requests", "parallel_documents", "requests_per_minute"
+        }:
+            continue
+        if name not in preferences and ENV_FIELDS[name] not in values:
+            fields[name] = default
 
 
 def data_directory(*, create: bool = True) -> Path:
@@ -112,12 +161,13 @@ class Settings:
     env_path: Path = field(default_factory=default_env_path)
     key_source: str = ""
     key_stored: bool = False
+    remember_key: bool = True
     credential_status: str = ""
     legacy_connection: tuple[str, str] | None = field(default=None, repr=False, compare=False)
 
     @classmethod
     def load(cls, env_path: Path | None = None, *, load_credentials: bool = True) -> Settings:
-        from forma.settings.connection import connection_identity, legacy_connection_urls
+        from forma.settings.connection import legacy_connection_urls
         from forma.settings.credentials import CredentialError, load_api_key
 
         path = env_path or default_env_path()
@@ -126,26 +176,14 @@ class Settings:
         # path instead respects parameters saved by the user in the application.
         preferences = load_preferences() if env_path is None else {}
         defaults = cls()
-        environment_mode = values.get("FORMA_API_MODE") or defaults.api_mode
-        environment_base = values.get("OPENAI_BASE_URL") or {
-            "gemini": "https://generativelanguage.googleapis.com/v1beta",
-            "anthropic": "https://api.anthropic.com/v1",
-        }.get(environment_mode, defaults.base_url)
+        environment_base, environment_mode, environment_key = _environment_connection(values)
         fields = {
             name: preferences.get(name, values.get(env_name) or getattr(defaults, name))
             for name, env_name in ENV_FIELDS.items()
         }
         fields["base_url"] = preferences.get("base_url", environment_base)
-        if (
-            official_openai_profile(fields["base_url"], fields["api_mode"])
-            and fields["provider_preset"] in {"custom", "openai"}
-            and "model" not in preferences and "OPENAI_MODEL" not in values
-        ):
-            fields["model"] = OPENAI_TRANSLATION_MODEL
-            if "review_model" not in preferences and "FORMA_REVIEW_MODEL" not in values:
-                fields["review_model"] = OPENAI_REVIEW_MODEL
-            if "provider_preset" not in preferences and "FORMA_PROVIDER_PRESET" not in values:
-                fields["provider_preset"] = "openai"
+        fields["api_mode"] = preferences.get("api_mode", environment_mode)
+        _apply_connection_defaults(fields, preferences, values)
         fields["translation_instructions"] = preferences.get("translation_instructions", "")
         fields["memory_project_id"] = preferences.get("memory_project_id", "")
         fields["abbyy_extended_cli_confirmed"] = preferences.get("abbyy_extended_cli_confirmed", False)
@@ -209,6 +247,9 @@ class Settings:
             fields[name] = value
         key, source, stored, status = "", "", False, "Ключ ще не задано"
         mode = preferences.get("credential_mode")
+        fields["remember_key"] = mode == "keyring" or (
+            mode != "session" and preferences.get("remember_key", mode != "none")
+        )
         if mode == "keyring":
             if not load_credentials:
                 return cls(**fields, env_path=path, key_source="pending_keyring",
@@ -228,18 +269,8 @@ class Settings:
         elif mode == "session":
             status = "Ключ попередньої сесії не зберігався; введіть його знову"
         elif mode != "none":
-            try:
-                same_endpoint = connection_identity(fields["base_url"], fields["api_mode"]) == connection_identity(
-                    environment_base, environment_mode
-                )
-            except FormaError:
-                same_endpoint = False
-            if same_endpoint:
-                native_key = {
-                    "gemini": values.get("GEMINI_API_KEY") or values.get("GOOGLE_API_KEY"),
-                    "anthropic": values.get("ANTHROPIC_API_KEY"),
-                }.get(environment_mode)
-                key = native_key or values.get("OPENAI_API_KEY") or ""
+            if same_connection(fields["base_url"], fields["api_mode"], environment_base, environment_mode):
+                key = environment_key
                 source = "environment" if key else ""
                 status = "Ключ завантажено зі змінних середовища або .env" if key else status
         return cls(
@@ -252,7 +283,6 @@ class Settings:
         )
 
     def validate(self, *, require_connection: bool = True) -> None:
-        from forma.providers.presets import PRESET_IDS
         from forma.settings.credentials import canonical_endpoint
 
         validate_instructions(self.translation_instructions)

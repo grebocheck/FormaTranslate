@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from forma.core.models import FormaError
 from forma.settings.config import Settings, load_preferences, update_preferences
-from forma.settings.connection import connection_identity, legacy_connection_urls
+from forma.settings.connection import connection_identity, legacy_connection_urls, same_connection
 from forma.settings.credentials import CredentialError, CredentialTransaction
 
 
@@ -54,14 +54,11 @@ def settings_save_request(old, values):
     if remove and not _same_connection(old, candidate):
         raise FormaError("Спочатку збережіть адресу API, потім видаліть ключ цього підключення.")
     return SettingsSaveRequest(old, candidate, prefs, str(values.get("apiKey", "")).strip(),
-                               bool(values.get("rememberKey", True)), remove)
+                               bool(values.get("rememberKey", old.remember_key)), remove)
 
 
 def _same_connection(left, right):
-    try:
-        return connection_identity(left.base_url, left.api_mode) == connection_identity(right.base_url, right.api_mode)
-    except FormaError:
-        return False
+    return same_connection(left.base_url, left.api_mode, right.base_url, right.api_mode)
 
 
 def persist_settings(request):
@@ -123,12 +120,16 @@ def persist_settings(request):
                 mode, status = "keyring", old.credential_status
                 source = "unavailable_keyring" if lookup_unavailable else ""
         prefs["credential_mode"] = mode
+        prefs["remember_key"] = request.remember and mode != "session" and not request.remove
         prefs["connection_identity"] = connection_identity(candidate.base_url, candidate.api_mode).key
         legacy = candidate.legacy_connection
         prefs["legacy_connection_mode"] = legacy[0] if legacy else ""
         prefs["legacy_connection_base"] = legacy[1] if legacy else ""
         update_preferences(prefs)
-        settings = candidate.with_overrides(api_key=key, key_source=source, key_stored=stored, credential_status=status)
+        settings = candidate.with_overrides(
+            api_key=key, key_source=source, key_stored=stored, credential_status=status,
+            remember_key=prefs["remember_key"],
+        )
         return SettingsSaveResult(settings, notice, "warning" if warning else "success")
     except BaseException:
         vault.rollback()

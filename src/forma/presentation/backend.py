@@ -32,6 +32,7 @@ from forma.presentation.settings_workflow import SettingsWorkflow
 from forma.presentation.usage_controller import UsageController
 from forma.providers.presets import provider_presets
 from forma.settings.config import Settings, load_preferences
+from forma.settings.connection import same_connection
 
 
 class TaskThread(QThread):
@@ -762,6 +763,10 @@ class Backend(
     @Property("QVariantList", notify=languageChanged)
     def providerPresets(self):
         return provider_presets()
+
+    @Slot(str, str, str, str, result=bool)
+    def sameConnection(self, base, mode, other_base, other_mode):
+        return same_connection(base, mode, other_base, other_mode)
 
     @Property(bool, notify=changed)
     def busy(self):

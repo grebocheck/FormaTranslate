@@ -57,6 +57,14 @@ def connection_identity(base_url: str, api_mode: str = "chat") -> ConnectionIden
     return ConnectionIdentity(family, urlunsplit((parsed.scheme.lower(), host, path, "", "")))
 
 
+def same_connection(base: str, mode: str, other_base: str, other_mode: str) -> bool:
+    """Compare credential scopes even while a user is editing an incomplete URL."""
+    try:
+        return connection_identity(base, mode) == connection_identity(other_base, other_mode)
+    except FormaError:
+        return False
+
+
 def legacy_endpoint(base_url: str) -> str:
     """Pre-mode-aware identity, used only for an explicitly saved old profile."""
     parsed, host = _url(base_url)

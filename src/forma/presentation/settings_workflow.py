@@ -23,7 +23,8 @@ from forma.localization.catalog import translate_ui_message as tr
 from forma.presentation.settings_io import persist_settings, settings_save_request
 from forma.providers.catalog import list_models
 from forma.providers.client import Provider
-from forma.settings.config import update_preferences
+from forma.providers.presets import PRESET_FIELDS
+from forma.settings.config import Settings, update_preferences
 from forma.settings.connection import connection_identity, legacy_connection_urls
 from forma.settings.credentials import (
     CredentialError,
@@ -140,18 +141,8 @@ class SettingsWorkflow:
         return {
             "connectionHost": host,
             "connectionError": error,
-            "baseUrl": s.base_url,
-            "model": s.model,
-            "apiMode": s.api_mode,
-            "responseFormat": s.response_format,
-            "reviewModel": s.review_model,
-            "reasoningEffort": s.reasoning_effort,
-            "maxOutputTokens": s.max_output_tokens,
-            "timeout": s.timeout,
-            "maxParallelRequests": s.max_parallel_requests,
-            "parallelDocuments": s.parallel_documents,
+            **{ui: getattr(s, field) for field, ui in PRESET_FIELDS.items()},
             "providerPreset": s.provider_preset,
-            "requestsPerMinute": s.requests_per_minute,
             "babeldocPath": s.babeldoc_path,
             "scanConverterPath": s.scan_converter_path,
             "scanProvider": s.scan_provider,
@@ -165,6 +156,8 @@ class SettingsWorkflow:
             "envPath": str(s.env_path),
             "keyPresent": bool(s.api_key),
             "keyStored": s.key_stored,
+            "rememberKey": s.remember_key,
+            "defaultRememberKey": Settings.remember_key,
             "credentialStatus": tr(s.credential_status),
             **self._worker_availability,
         }

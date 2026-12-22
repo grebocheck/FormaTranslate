@@ -8,5 +8,8 @@
   "Правок у чернетці — %1. Щоб отримати файл із правками, збережіть копію.": "Zmiany w wersji roboczej — %1. Zapisz kopię, aby otrzymać plik ze zmianami.",
   "Назва моделі має містити до 256 символів без керівних знаків.": "Nazwa modelu może zawierać do 256 znaków bez znaków sterujących.",
   "Використайте локальні шляхи до PDF та DOCX без керівних знаків.": "Użyj lokalnych ścieżek do plików PDF i DOCX bez znaków sterujących.",
-  "Експортувати копію": "Eksportuj kopię"
+  "Експортувати копію": "Eksportuj kopię",
+  "Відновити рекомендовані": "Przywróć zalecane ustawienia",
+  "Для перекладу й перевірки потрібен ключ OpenAI API. Використання API оплачується окремо від підписки ChatGPT.": "Tłumaczenie i weryfikacja wymagają klucza API OpenAI. Korzystanie z API jest rozliczane osobno od subskrypcji ChatGPT.",
+  "Вичерпано квоту API. Перевірте ліміти та баланс проєкту у провайдера.": "Wyczerpano limit API. Sprawdź limity i saldo projektu u dostawcy."
 }

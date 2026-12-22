@@ -1,6 +1,6 @@
 # API providers
 
-Forma supports OpenAI-compatible Chat Completions, OpenAI Responses, native Gemini `generateContent` and native Anthropic Claude Messages. These connections work for DOCX/XLSX, quick text and photo translation. PDF uses the same native adapters through Forma's local bridge to a separately installed BabelDOC; Responses mode is still unsupported for PDF. No provider SDK or hosted relay is required.
+Forma supports OpenAI-compatible Chat Completions, OpenAI Responses, native Gemini `generateContent` and native Anthropic Claude Messages. These connections work for DOCX/XLSX, quick text and photo translation. Forma’s local bridge connects BabelDOC to all four modes for direct PDF translation. No provider SDK or hosted relay is required.
 
 An external **LM Studio** or **Ollama** server can supply a local model through an OpenAI-compatible `chat` connection. Select the matching local preset, click **Refresh models** and choose an installed model. The presets only fill editable settings: neither server nor translation model is bundled or started by Forma. See the [Ukrainian local AI guide](LOCAL-AI.uk.md) for setup, authentication, structured-output requirements and validation limits.
 
@@ -8,7 +8,7 @@ An external **LM Studio** or **Ollama** server can supply a local model through 
 
 1. Open **Settings** and select a provider preset.
 2. Enter an API key if the provider requires one. Local servers without authentication can leave it empty. For a required key, choose whether to store it in the operating system's credential vault or keep it for the session.
-3. Check the model, then save. **Refresh models** reads the provider's catalog; **Test connection** makes a small generation request that consumes quota and may be billed.
+3. Check access to both models, then save. **Refresh models** reads the provider's catalog; **Test connection** makes a small generation request to the translation model. It consumes quota and may be billed. A separate editor can require additional model access.
 4. Translate as usual. Photos need a model supporting image input. An optional editor model must belong to the same provider connection.
 
 Presets are editable starting points, not separate accounts or subscriptions. Selecting a preset does not save settings, send requests, create a key or change billing. Changing providers clears a typed key; an already saved key is only reused for the matching endpoint. Switching between Gemini presets keeps access to the same endpoint's saved key.
@@ -21,19 +21,23 @@ Older saved profiles migrate their OS-vault key only when the stored protocol an
 
 The desktop reads and writes the OS vault in background tasks. Translating waits for the saved connection to finish loading or saving. A failed save keeps the settings draft and compensates any vault changes if the preference file could not be committed. Concurrent theme and language changes remain saved. Keys never enter preferences, usage reports or Qt signal payloads; an unavailable vault leaves account-specific balance controls disabled until the connection is resolved.
 
-| Preset | Default model | Initial pacing |
-| --- | --- | --- |
-| OpenAI | Translation: `gpt-6-luna`; editor: `gpt-6.1-terra` | 8 simultaneous requests, 2 documents, no added RPM limit |
-| Google Gemini — Free Tier | `gemini-3.5-flash-lite` | 1 simultaneous request, 1 document, 5 requests/minute |
-| Google Gemini | `gemini-3.8-flash` | 4 simultaneous requests, 2 documents, no added RPM limit |
-| Anthropic Claude | `claude-sonnet-5-5` | 4 simultaneous requests, 2 documents, no added RPM limit |
-| LM Studio (local) | Empty: select an installed model; empty editor uses that same model | 1 simultaneous request, 1 document, no added RPM limit |
-| Ollama (local) | Empty: select an installed model; empty editor uses that same model | 1 simultaneous request, 1 document, no added RPM limit |
-| Custom connection | Your existing/manual configuration | Your existing/manual configuration |
+## Recommended settings
 
-Gemini and Claude default model IDs were checked against official documentation on 2026-11-10. Access can differ by account and change over time. Load models or enter an available model manually; Forma never silently switches to another model or a paid tier.
+A new OpenAI connection and **Restore recommended settings** use the same values. The button replaces the connection fields in the draft. Review them and choose **Save** to apply. The app preserves saved choices on upgrade. Selecting another service clears a typed key. Changing between Chat and Responses on the same OpenAI connection retains it.
 
-The OpenAI model IDs were checked against [official GPT-6 guidance](https://developers.openai.com/api/docs/guides/latest-model) on 2026-11-12. Forma uses these defaults for a fresh official OpenAI profile; existing saved model choices are preserved. Explicitly choosing the OpenAI preset reapplies its editable defaults. Account access to those models is not guaranteed: load your model catalog or choose an available model manually.
+| Preset | Translator | Editor | Output token cap | Parallel requests / documents |
+| --- | --- | --- | ---: | ---: |
+| OpenAI | `gpt-6-luna` | `gpt-6.1-terra` | 32,768 | 4 / 2 |
+| Google Gemini — Free Tier | `gemini-3.5-flash-lite` | Same model | 16,384 | 1 / 1 |
+| Google Gemini | `gemini-3.5-flash-lite` | `gemini-helium` | 32,768 | 4 / 2 |
+| Anthropic Claude | `claude-sonnet-5-6` | Same model | 32,768 | 4 / 2 |
+| LM Studio and Ollama | Select an installed model | Same model | Server default | 1 / 1 |
+
+These are Forma’s starting values for document workloads, checked against the model documentation on 2026-12-22. The timeout is 180 seconds for cloud APIs and 300 for local servers. All presets start with `auto` response formatting, which tries a strict schema first. Only Gemini Free Tier adds a local cap of five requests per minute. Adjust these limits to match the project. The app never switches to a different model or pricing tier on an access error.
+
+- **OpenAI** uses the [Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses) with `store: false`. [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) handles high-volume translation and [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra) handles editing. Forma chooses `low` reasoning effort to limit latency for repeated short requests. Leave the field empty to use the model’s own default. [API billing is separate from ChatGPT](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform).
+- **Google** recommends [Flash-Lite for translation at scale](https://aistudio.google.com/docs/choosing-a-model). The regular preset adds [Gemini Helium](https://aistudio.google.com/docs/whats-new-gemini-helium) for editorial review. For a single-model workflow, clear the editor field.
+- **Claude** uses [Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview) on the native Messages API. Both native integrations leave thinking settings to their models.
 
 The local presets use `http://localhost:1234/v1` for LM Studio and `http://localhost:11434/v1` for Ollama, with `chat`, `auto` and both model fields initially empty. They clear stale cloud model names. Start the external server yourself, choose a local model before saving, and provide its token only if authentication is enabled. Host, port and other fields remain editable; **Custom connection** is also available for manual setup.
 
@@ -55,7 +59,9 @@ Forma handles native text/image blocks and structured JSON output, and rejects t
 
 ## CLI and environment variables
 
-The packaged GUI needs no `.env`. Existing `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `OPENAI_MODEL` names remain supported for all modes. Set `FORMA_API_MODE=gemini` or `anthropic` for native protocols. `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) and `ANTHROPIC_API_KEY` are also recognized for the corresponding mode. If `OPENAI_BASE_URL` is omitted, native modes use their official default endpoint. Saved GUI settings take precedence unless you explicitly select a CLI `--env` file.
+The packaged GUI needs no `.env`. A new CLI profile can specify `FORMA_PROVIDER_PRESET` as `openai`, `gemini`, `gemini-free`, `anthropic`, `lmstudio` or `ollama`. For example, set `FORMA_PROVIDER_PRESET=gemini-free` with a Gemini key to use the Free Tier profile. A preset by itself cannot forward an existing OpenAI key to a different service. Omit the model fields to use the recommended pair. An explicit model, including an empty value, keeps its own editor and reasoning settings.
+
+Existing `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `OPENAI_MODEL` names remain supported for all modes. Set `FORMA_API_MODE=gemini` or `anthropic` for native protocols. `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) and `ANTHROPIC_API_KEY` are also recognized for the corresponding mode. If `OPENAI_BASE_URL` is omitted, native modes use their official default endpoint. Saved GUI settings take precedence unless you explicitly select a CLI `--env` file.
 
 `FORMA_REQUESTS_PER_MINUTE=5` enables local pacing; `0` leaves rate scheduling to the provider. It is independent of `FORMA_MAX_PARALLEL_REQUESTS` and `FORMA_PARALLEL_DOCUMENTS`.
 

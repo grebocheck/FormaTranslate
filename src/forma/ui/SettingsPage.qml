@@ -20,15 +20,25 @@ ColumnLayout {
                     PageControls.Heading { text: qsTr("Підключення до AI") }
                     PageControls.Caption { text: qsTr("Оберіть готове підключення або задайте власне. Збережіть налаштування перед перекладом."); wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.bottomMargin: 4 }
                     PageControls.Caption { text: qsTr("Провайдер і пресет") }
-                    PageControls.Select {
-                        id: providerPreset; objectName: "providerPresetSelector"
-                        Layout.fillWidth: true
-                        model: backend.providerPresets.map(function(item) { return item.id })
-                        optionLabels: backend.providerPresets.map(function(item) { return item.label })
-                        currentIndex: Math.max(0, model.indexOf(page.providerPresetId))
-                        enabled: !backend.busy && !backend.modelsBusy
-                        onActivated: function(index) { page.applyProviderPreset(model[index]) }
-                        Accessible.name: qsTr("Провайдер і пресет")
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 8
+                        PageControls.Select {
+                            id: providerPreset; objectName: "providerPresetSelector"
+                            Layout.fillWidth: true
+                            model: backend.providerPresets.map(function(item) { return item.id })
+                            optionLabels: backend.providerPresets.map(function(item) { return item.label })
+                            currentIndex: Math.max(0, model.indexOf(page.providerPresetId))
+                            enabled: !backend.busy && !backend.modelsBusy
+                            onActivated: function(index) { page.applyProviderPreset(model[index]) }
+                            Accessible.name: qsTr("Провайдер і пресет")
+                        }
+                        PageControls.Action {
+                            objectName: "restoreProviderPresetButton"
+                            text: qsTr("Відновити рекомендовані"); iconName: "undo"
+                            visible: !!page.activeProviderPreset.baseUrl
+                            enabled: providerPreset.enabled
+                            onClicked: page.applyProviderPreset(page.providerPresetId)
+                        }
                     }
                     PageControls.Caption { objectName: "providerPresetDescription"; text: page.activeProviderPreset.description || ""; visible: text.length > 0; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.bottomMargin: 6 }
                     PageControls.Caption { text: qsTr("API-ключ"); Layout.topMargin: 8 }
@@ -45,12 +55,15 @@ ColumnLayout {
                     }
                     RowLayout {
                         Layout.fillWidth: true; spacing: 8
-                        PageControls.Toggle { id: rememberKey; objectName: "rememberKey"; text: qsTr("Запам’ятати ключ на цьому комп’ютері"); checked: true; enabled: !backend.busy }
+                        PageControls.Toggle {
+                            id: rememberKey; objectName: "rememberKey"
+                            text: qsTr("Запам’ятати ключ на цьому комп’ютері"); enabled: !backend.busy
+                        }
                         Item { Layout.fillWidth: true }
                         PageControls.Action {
                             text: page.removeSavedKey ? qsTr("Скасувати видалення") : qsTr("Видалити ключ"); iconName: page.removeSavedKey ? "undo" : "trash"; subtle: true; danger: !page.removeSavedKey; implicitHeight: 30
                             visible: page.savedEndpointSelected && !!backend.settings.keyPresent; enabled: !backend.busy
-                            onClicked: { page.removeSavedKey = !page.removeSavedKey; apiKey.clear(); page.keyVisible = false }
+                            onClicked: { page.removeSavedKey = !page.removeSavedKey; apiKey.text = ""; page.keyVisible = false }
                         }
                     }
                     PageControls.Caption {
@@ -70,7 +83,12 @@ ColumnLayout {
                         ColumnLayout {
                             Layout.fillWidth: true; Layout.preferredWidth: 3; spacing: 7
                             PageControls.Caption { text: qsTr("Адреса API") }
-                            PageControls.Field { id: baseUrl; objectName: "baseUrlField"; Layout.fillWidth: true; placeholderText: "https://api.openai.com/v1"; enabled: !backend.busy; Accessible.name: qsTr("Адреса API"); onTextChanged: backend.clearModels(); onTextEdited: { page.providerPresetId = "custom"; page.clearDraftKey() } }
+                            PageControls.Field {
+                                id: baseUrl; objectName: "baseUrlField"; Layout.fillWidth: true
+                                enabled: !backend.busy; Accessible.name: qsTr("Адреса API")
+                                onTextChanged: backend.clearModels()
+                                onTextEdited: { page.providerPresetId = "custom"; page.updateCredentialScope() }
+                            }
                         }
                         ColumnLayout {
                             Layout.fillWidth: true; Layout.preferredWidth: 2; spacing: 7
@@ -91,7 +109,23 @@ ColumnLayout {
                         PageControls.ModelPicker { id: reviewModel; objectName: "reviewModelField"; Layout.fillWidth: true; placeholderText: qsTr("Порожньо — та сама модель"); enabled: !backend.busy; Accessible.name: qsTr("Окрема модель редактора") }
                         RowLayout {
                             Layout.fillWidth: true; spacing: 16
-                            ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; PageControls.Caption { text: qsTr("Протокол API") } PageControls.Select { id: apiMode; Accessible.name: qsTr("Протокол API"); objectName: "apiModeSelector"; model: ["chat", "responses", "gemini", "anthropic"]; Layout.fillWidth: true; enabled: !backend.busy; onActivated: { page.providerPresetId = "custom"; backend.clearModels(); if (page.nativeProvider) reasoning.currentIndex = 0 } } }
+                            ColumnLayout {
+                                Layout.fillWidth: true; Layout.preferredWidth: 1
+                                PageControls.Caption { text: qsTr("Протокол API") }
+                                PageControls.Select {
+                                    id: apiMode; objectName: "apiModeSelector"
+                                    Accessible.name: qsTr("Протокол API")
+                                    model: ["chat", "responses", "gemini", "anthropic"]
+                                    Layout.fillWidth: true; enabled: !backend.busy
+                                    onActivated: {
+                                        if (page.previousMode === currentText) return
+                                        page.providerPresetId = "custom"
+                                        page.updateCredentialScope()
+                                        backend.clearModels()
+                                        if (page.nativeProvider) reasoning.currentIndex = 0
+                                    }
+                                }
+                            }
                             ColumnLayout { Layout.fillWidth: true; Layout.preferredWidth: 1; PageControls.Caption { text: qsTr("Формат відповіді") } PageControls.Select { id: responseFormat; objectName: "responseFormatSelector"; Accessible.name: qsTr("Формат відповіді"); model: ["auto", "strict", "json", "plain"]; Layout.fillWidth: true; enabled: !backend.busy } }
                         }
 
@@ -140,7 +174,7 @@ ColumnLayout {
                     RowLayout {
                         PageControls.Heading { text: qsTr("Швидкість і ліміти") }
                         Item { Layout.fillWidth: true }
-                        PageControls.Caption { text: qsTr("%1 документи · %2 запити").arg(parallelDocuments.text || "2").arg(parallelRequests.text || "8") }
+                        PageControls.Caption { text: qsTr("%1 документи · %2 запити").arg(parallelDocuments.text || "—").arg(parallelRequests.text || "—") }
                         PageControls.Action { text: page.performanceOptionsOpen ? qsTr("Згорнути") : qsTr("Змінити"); iconName: page.performanceOptionsOpen ? "chevron-down" : "settings"; objectName: "performanceOptionsButton"; subtle: true; implicitHeight: 32; onClicked: page.performanceOptionsOpen = !page.performanceOptionsOpen }
                     }
                     PageControls.Caption { text: Number(requestsPerMinute.text) > 0 ? qsTr("Не більше %1 запитів за хвилину. Ліміти провайдера можуть бути нижчими.").arg(requestsPerMinute.text) : qsTr("Кількість паралельних запитів впливає на швидкість і навантаження на API."); wrapMode: Text.WordWrap; Layout.fillWidth: true }
@@ -217,11 +251,14 @@ ColumnLayout {
     property bool performanceOptionsOpen: false
     property bool removeSavedKey: false
     property bool keyVisible: false
+    property bool savedRememberKey: false
+    property string previousBaseUrl: ""
+    property string previousMode: ""
     property string providerPresetId: "custom"
     readonly property var activeProviderPreset: backend.providerPresets.find(function(item) { return item.id === page.providerPresetId }) || ({})
     readonly property bool localConnectionPreset: page.providerPresetId === "lmstudio" || page.providerPresetId === "ollama"
     readonly property bool nativeProvider: apiMode.currentText === "gemini" || apiMode.currentText === "anthropic"
-    readonly property bool savedEndpointSelected: baseUrl.text.trim().replace(/\/+$/, "") === (backend.settings.baseUrl || "").trim().replace(/\/+$/, "")
+    readonly property bool savedEndpointSelected: page.matchesSavedConnection(baseUrl.text, apiMode.currentText)
     readonly property bool showLocalOcrSettings: scanProvider.currentIndex === 1 || (scanProvider.currentIndex === 0 && (scanConverterPath.text.trim().length > 0 || backend.settings.scanConverterReady || !backend.settings.abbyyReady))
     Timer {
         id: scanSettingsScrollTimer
@@ -234,9 +271,6 @@ ColumnLayout {
     Connections {
         target: backend
         function onSettingsSaved() {
-            apiKey.clear()
-            page.keyVisible = false
-            page.removeSavedKey = false
             page.loadConfig()
             if (shell.connectionReturnPage >= 0 && !backend.settings.connectionError)
                 shell.page = shell.connectionReturnPage
@@ -300,48 +334,73 @@ ColumnLayout {
     }
 
     function loadConfig() {
-        page.providerPresetId = backend.settings.providerPreset || "custom"
-        baseUrl.text = backend.settings.baseUrl || "https://api.openai.com/v1"
-        modelField.text = backend.settings.model || ""
-        reviewModel.text = backend.settings.reviewModel || ""
-        babeldocPath.text = backend.settings.babeldocPath || ""
-        scanConverterPath.text = backend.settings.scanConverterPath || ""
-        scanProvider.currentIndex = Math.max(0, shell.scanProviderCodes.indexOf(backend.settings.scanProvider || "auto"))
-        abbyyPath.text = backend.settings.abbyyPath || ""
-        abbyyExtendedCliConfirmed.checked = !!backend.settings.abbyyExtendedCliConfirmed
-        apiMode.currentIndex = Math.max(0, apiMode.model.indexOf(backend.settings.apiMode || "chat"))
-        responseFormat.currentIndex = Math.max(0, responseFormat.model.indexOf(backend.settings.responseFormat || "auto"))
-        reasoning.currentIndex = Math.max(0, shell.reasoningCodes.indexOf(backend.settings.reasoningEffort || ""))
-        timeoutField.text = String(backend.settings.timeout || 180)
-        maxTokens.text = String(backend.settings.maxOutputTokens || 0)
-        parallelDocuments.text = String(backend.settings.parallelDocuments || 2)
-        parallelRequests.text = String(backend.settings.maxParallelRequests || 8)
-        requestsPerMinute.text = String(backend.settings.requestsPerMinute || 0)
+        var saved = backend.settings
+        page.clearDraftKey()
+        page.providerPresetId = saved.providerPreset
+        page.fillConnection(saved)
+        page.previousBaseUrl = baseUrl.text
+        page.previousMode = apiMode.currentText
+        page.savedRememberKey = saved.rememberKey
+        rememberKey.checked = saved.rememberKey
+        babeldocPath.text = saved.babeldocPath
+        scanConverterPath.text = saved.scanConverterPath
+        scanProvider.currentIndex = Math.max(0, shell.scanProviderCodes.indexOf(saved.scanProvider))
+        abbyyPath.text = saved.abbyyPath
+        abbyyExtendedCliConfirmed.checked = saved.abbyyExtendedCliConfirmed
+    }
+
+    function fillConnection(values) {
+        baseUrl.text = values.baseUrl
+        apiMode.currentIndex = Math.max(0, apiMode.model.indexOf(values.apiMode))
+        modelField.text = values.model
+        reviewModel.text = values.reviewModel
+        responseFormat.currentIndex = Math.max(0, responseFormat.model.indexOf(values.responseFormat))
+        reasoning.currentIndex = Math.max(0, shell.reasoningCodes.indexOf(values.reasoningEffort))
+        timeoutField.text = String(values.timeout)
+        maxTokens.text = String(values.maxOutputTokens)
+        parallelDocuments.text = String(values.parallelDocuments)
+        parallelRequests.text = String(values.maxParallelRequests)
+        requestsPerMinute.text = String(values.requestsPerMinute)
     }
 
     function clearDraftKey() {
-        apiKey.clear()
+        apiKey.text = ""
         page.keyVisible = false
         page.removeSavedKey = false
+    }
+
+    function matchesSavedConnection(url, mode) {
+        var saved = backend.settings
+        return backend.sameConnection(url, mode, saved.baseUrl, saved.apiMode)
+    }
+
+    function updateCredentialScope() {
+        // A session-only choice on one endpoint must never delete a different
+        // endpoint's stored key. textEdited can precede the binding update.
+        if (!backend.sameConnection(page.previousBaseUrl, page.previousMode, baseUrl.text, apiMode.currentText)) {
+            if (page.matchesSavedConnection(page.previousBaseUrl, page.previousMode))
+                page.savedRememberKey = rememberKey.checked
+            page.clearDraftKey()
+            rememberKey.checked = page.matchesSavedConnection(baseUrl.text, apiMode.currentText)
+                ? page.savedRememberKey : backend.settings.defaultRememberKey
+        }
+        page.previousBaseUrl = baseUrl.text
+        page.previousMode = apiMode.currentText
     }
 
     function applyProviderPreset(identifier) {
         var preset = backend.providerPresets.find(function(item) { return item.id === identifier })
         if (!preset || backend.busy) return
+        if (identifier === "custom" && page.providerPresetId === identifier) return
+        page.keyVisible = false
         page.providerPresetId = identifier
-        page.clearDraftKey()
         backend.clearModels()
-        if (identifier === "custom") return
-        baseUrl.text = preset.baseUrl
-        apiMode.currentIndex = Math.max(0, apiMode.model.indexOf(preset.apiMode))
-        modelField.text = preset.model || ""
-        reviewModel.text = preset.reviewModel || ""
-        responseFormat.currentIndex = Math.max(0, responseFormat.model.indexOf(preset.responseFormat || "auto"))
-        reasoning.currentIndex = Math.max(0, shell.reasoningCodes.indexOf(preset.reasoningEffort || ""))
-        maxTokens.text = String(preset.maxOutputTokens || 0)
-        parallelRequests.text = String(preset.maxParallelRequests || 1)
-        parallelDocuments.text = String(preset.parallelDocuments || 1)
-        requestsPerMinute.text = String(preset.requestsPerMinute || 0)
+        if (identifier === "custom") {
+            page.clearDraftKey()
+            return
+        }
+        page.fillConnection(preset)
+        page.updateCredentialScope()
     }
 
     function openScanSettings() {

@@ -5,7 +5,7 @@ import json
 import pytest
 
 from forma.core.models import FormaError
-from forma.providers.presets import PRESETS, provider_presets
+from forma.providers.presets import PRESET_FIELDS, PRESETS, provider_presets
 from forma.settings.config import ENV_FIELDS, Settings, load_preferences, save_preferences
 
 
@@ -105,7 +105,14 @@ def test_presets_are_valid_independent_copies():
     assert free["requestsPerMinute"] == 5 and not free["reviewModel"]
     openai = next(p for p in PRESETS if p["id"] == "openai")
     assert (openai["model"], openai["reviewModel"]) == ("gpt-6-luna", "gpt-6.1-terra")
-    assert all(not p["reviewModel"] for p in PRESETS if p["id"] in {"gemini", "gemini-free", "anthropic"})
+    assert (openai["apiMode"], openai["reasoningEffort"], openai["maxOutputTokens"]) == (
+        "responses", "low", 32768,
+    )
+    gemini = next(p for p in PRESETS if p["id"] == "gemini")
+    assert free["model"] == gemini["model"] == "gemini-3.5-flash-lite"
+    assert gemini["reviewModel"] == "gemini-helium"
+    claude = next(p for p in PRESETS if p["id"] == "anthropic")
+    assert claude["model"] == "claude-sonnet-5-6" and not claude["reviewModel"]
     local = {p["id"]: p for p in PRESETS if p["id"] in {"lmstudio", "ollama"}}
     assert local["lmstudio"]["baseUrl"] == "http://localhost:1234/v1"
     assert local["ollama"]["baseUrl"] == "http://localhost:11434/v1"
@@ -117,6 +124,78 @@ def test_presets_are_valid_independent_copies():
     first = provider_presets()
     first[1]["model"] = "changed"
     assert provider_presets()[1]["model"] != "changed"
+
+
+@pytest.mark.parametrize("preset", PRESETS[1:], ids=lambda item: item["id"])
+def test_named_preset_matches_desktop_and_never_redirects_a_key(tmp_path, preset):
+    path = tmp_path / "profile.env"
+    path.write_text(f"FORMA_PROVIDER_PRESET={preset['id']}\nOPENAI_API_KEY=openai-only\n")
+    settings = Settings.load(path)
+    assert settings.provider_preset == preset["id"]
+    for name, key in PRESET_FIELDS.items():
+        assert getattr(settings, name) == preset[key], name
+    assert bool(settings.api_key) == (preset["id"] == "openai")
+    assert not load_preferences()
+
+
+def test_defaults_apply_only_to_missing_fields(tmp_path):
+    fresh = Settings.load()
+    preset = next(p for p in PRESETS if p["id"] == "openai")
+    for field, ui in PRESET_FIELDS.items():
+        assert getattr(fresh, field) == preset[ui]
+    save_preferences({
+        "api_mode": "chat", "reasoning_effort": "", "max_output_tokens": 0,
+        "timeout": 51, "parallel_documents": 1, "max_parallel_requests": 3,
+        "requests_per_minute": 7, "review_model": "", "response_format": "plain",
+    })
+    loaded = Settings.load()
+    assert loaded.model == fresh.model
+    assert all(getattr(loaded, key) == value for key, value in load_preferences().items())
+    path = tmp_path / "legacy.env"
+    path.write_text("FORMA_API_MODE=chat\nFORMA_REASONING_EFFORT=\nFORMA_MAX_OUTPUT_TOKENS=0\n")
+    manual = Settings.load(path)
+    assert manual.api_mode == "chat" and not manual.reasoning_effort and manual.max_output_tokens == 0
+
+
+@pytest.mark.parametrize("identifier", ["openai", "gemini", "anthropic"])
+def test_no_preset_injection_into_a_proxy_or_a_selected_model(tmp_path, identifier):
+    path = tmp_path / "override.env"
+    prefix = f"FORMA_PROVIDER_PRESET={identifier}\n"
+    for override in ("OPENAI_BASE_URL=https://custom.invalid/v1", "OPENAI_MODEL=chosen"):
+        path.write_text(prefix + override)
+        profile = Settings.load(path)
+        assert profile.model == ("chosen" if override.startswith("OPENAI_MODEL") else "")
+        assert not profile.reasoning_effort and not profile.review_model
+        assert profile.max_output_tokens == 0
+
+
+@pytest.mark.parametrize("mode", ["gemini", "anthropic"])
+def test_explicit_native_mode_uses_official_preset_without_a_model(tmp_path, mode):
+    path = tmp_path / "native.env"
+    path.write_text(f"FORMA_API_MODE={mode}\n{mode.upper()}_API_KEY=fixture\n")
+    loaded = Settings.load(path)
+    loaded.validate()
+    assert loaded.provider_preset == loaded.api_mode == mode
+    assert loaded.model and loaded.api_key == "fixture"
+
+
+@pytest.mark.parametrize("identifier", ["lmstudio", "ollama", "gemini-free"])
+def test_named_preset_keeps_pacing_with_an_explicit_model(tmp_path, identifier):
+    path = tmp_path / "manual.env"
+    path.write_text(f"FORMA_PROVIDER_PRESET={identifier}\nOPENAI_MODEL=selected\n")
+    loaded = Settings.load(path)
+    assert loaded.model == "selected" and not loaded.review_model
+    assert loaded.max_parallel_requests == loaded.parallel_documents == 1
+    assert loaded.requests_per_minute == (5 if identifier == "gemini-free" else 0)
+
+
+def test_provider_key_cannot_follow_a_preset_to_an_unrelated_proxy(tmp_path):
+    path = tmp_path / "native.env"
+    named = "FORMA_PROVIDER_PRESET=gemini-free\nGEMINI_API_KEY=native\nOPENAI_API_KEY=generic\n"
+    path.write_text(named)
+    assert Settings.load(path).api_key == "native"
+    path.write_text(named + "OPENAI_BASE_URL=https://proxy.invalid/v1\n")
+    assert not Settings.load(path).api_key
 
 
 def test_openai_model_defaults_fill_only_an_unconfigured_official_profile(tmp_path):

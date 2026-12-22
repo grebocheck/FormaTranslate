@@ -14,6 +14,7 @@ _LOCAL_DEFAULTS = {
     "responseFormat": "auto",
     "reasoningEffort": "",
     "maxOutputTokens": 0,
+    "timeout": 300,
     "maxParallelRequests": 1,
     "parallelDocuments": 1,
     "requestsPerMinute": 0,
@@ -28,15 +29,16 @@ PRESETS = (
     {
         "id": "openai",
         "label": "OpenAI",
-        "description": "Вкажіть адресу, модель і параметри свого API.",
+        "description": "Для перекладу й перевірки потрібен ключ OpenAI API. Використання API оплачується окремо від підписки ChatGPT.",
         "baseUrl": OPENAI_BASE_URL,
-        "apiMode": "chat",
+        "apiMode": "responses",
         "model": OPENAI_TRANSLATION_MODEL,
         "reviewModel": OPENAI_REVIEW_MODEL,
         "responseFormat": "auto",
-        "reasoningEffort": "",
-        "maxOutputTokens": 0,
-        "maxParallelRequests": 8,
+        "reasoningEffort": "low",
+        "maxOutputTokens": 32768,
+        "timeout": 180,
+        "maxParallelRequests": 4,
         "parallelDocuments": 2,
         "requestsPerMinute": 0,
     },
@@ -63,6 +65,7 @@ PRESETS = (
         "responseFormat": "auto",
         "reasoningEffort": "",
         "maxOutputTokens": 16384,
+        "timeout": 180,
         "maxParallelRequests": 1,
         "parallelDocuments": 1,
         "requestsPerMinute": 5,
@@ -73,11 +76,12 @@ PRESETS = (
         "description": "Пряме підключення до Gemini API. Модель і ліміти можна змінити під свій проєкт Google AI Studio.",
         "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
         "apiMode": "gemini",
-        "model": "gemini-3.8-flash",
-        "reviewModel": "",
+        "model": "gemini-3.5-flash-lite",
+        "reviewModel": "gemini-helium",
         "responseFormat": "auto",
         "reasoningEffort": "",
-        "maxOutputTokens": 16384,
+        "maxOutputTokens": 32768,
+        "timeout": 180,
         "maxParallelRequests": 4,
         "parallelDocuments": 2,
         "requestsPerMinute": 0,
@@ -88,17 +92,33 @@ PRESETS = (
         "description": "Пряме підключення до Claude API. Потрібен API-ключ Anthropic; доступ і оплату визначає ваш обліковий запис API.",
         "baseUrl": "https://api.anthropic.com/v1",
         "apiMode": "anthropic",
-        "model": "claude-sonnet-5-5",
+        "model": "claude-sonnet-5-6",
         "reviewModel": "",
         "responseFormat": "auto",
         "reasoningEffort": "",
-        "maxOutputTokens": 16384,
+        "maxOutputTokens": 32768,
+        "timeout": 180,
         "maxParallelRequests": 4,
         "parallelDocuments": 2,
         "requestsPerMinute": 0,
     },
 )
 PRESET_IDS = frozenset(preset["id"] for preset in PRESETS)
+PRESET_FIELDS = {
+    "base_url": "baseUrl", "api_mode": "apiMode", "model": "model",
+    "review_model": "reviewModel", "response_format": "responseFormat",
+    "reasoning_effort": "reasoningEffort", "max_output_tokens": "maxOutputTokens",
+    "timeout": "timeout", "max_parallel_requests": "maxParallelRequests",
+    "parallel_documents": "parallelDocuments", "requests_per_minute": "requestsPerMinute",
+}
+
+
+def preset_settings(identifier: str) -> dict:
+    """Use the same editable defaults for desktop, first launch and CLI."""
+    for preset in PRESETS:
+        if preset["id"] == identifier and identifier != "custom":
+            return {field: preset[key] for field, key in PRESET_FIELDS.items()}
+    return {}
 
 
 def provider_presets() -> list[dict]:
