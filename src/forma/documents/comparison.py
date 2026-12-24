@@ -11,7 +11,7 @@ from lxml import etree
 
 from forma.core.formats import get_format
 from forma.core.models import FormaError
-from forma.documents.ooxml import A, C, OfficeDocument, R, S, W, parse_xml
+from forma.documents.ooxml import C15, A, C, OfficeDocument, R, S, W, parse_xml
 from forma.persistence.files import atomic_bytes, atomic_json
 from forma.translation.quality import numbers_match
 from forma.translation.reports import document_html
@@ -140,7 +140,10 @@ def office_signature(path: Path) -> dict:
                     parent = node.getparent()
                     chart_text = node.tag == f"{{{C}}}v" and parent is not None and (
                         parent.tag == f"{{{C}}}tx" or any(
-                            ancestor.tag in {f"{{{C}}}strCache", f"{{{C}}}strLit", f"{{{C}}}multiLvlStrCache"}
+                            ancestor.tag in {
+                                f"{{{C}}}strCache", f"{{{C}}}strLit", f"{{{C}}}multiLvlStrCache",
+                                f"{{{C15}}}dlblFieldTableCache",
+                            }
                             for ancestor in node.iterancestors()
                         )
                     )
@@ -156,7 +159,7 @@ def office_signature(path: Path) -> dict:
                         text.append(node.text or "")
                         node.text = "__TEXT__"
                         node.attrib.pop(SPACE, None)
-                    elif node.tag in {f"{{{S}}}f", f"{{{C}}}f"}:
+                    elif node.tag in {f"{{{S}}}f", f"{{{C}}}f", f"{{{C15}}}f"}:
                         formulas.append(node.text or "")
                 data = etree.tostring(tree, method="c14n")
             structure[name] = hashlib.sha256(data).hexdigest()

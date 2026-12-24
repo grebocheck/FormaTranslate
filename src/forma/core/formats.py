@@ -33,7 +33,7 @@ class FormatCapabilities:
 # and memory identities include the exact extraction profile.
 WORD_HIDDEN_PROFILES = (18, 20)
 WORD_CHART_PROFILES = (3, *WORD_HIDDEN_PROFILES)
-XLSX_PROTECTED_PROFILES = (19, 21)
+XLSX_PROTECTED_PROFILES = (19, 21, 22)
 XLSX_CELL_PROFILES = (2, *XLSX_PROTECTED_PROFILES)
 
 DOCUMENT_FORMATS = (

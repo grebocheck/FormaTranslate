@@ -2,5 +2,6 @@
   "Прихований вміст Office виключено з перекладу та контексту.": "Hidden Office content is excluded from translation and context.",
   "Заголовки таблиць XLSX збережено для сумісності зі структурованими посиланнями.": "XLSX table headers are preserved to keep structured references valid.",
   "Текстові дані, від яких можуть залежати формули XLSX, збережено. Перевірте результати обчислень.": "Text that XLSX formulas may depend on is preserved. Check the calculation results.",
-  "Записаний текст Word не відповідає перевіреному перекладу.": "The text written to Word does not match the verified translation."
+  "Записаний текст Word не відповідає перевіреному перекладу.": "The text written to Word does not match the verified translation.",
+  "Назви аркушів, формули та числа збережено. Текстові кеші діаграм оновлюються лише за перевіреними посиланнями на перекладені комірки.": "Sheet names, formulas and numbers are preserved. Cached chart text is updated only for verified references to translated cells."
 }

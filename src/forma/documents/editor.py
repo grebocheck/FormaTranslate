@@ -232,9 +232,10 @@ def _locate_target(original: OfficeDocument, current: OfficeDocument, target: Ta
             return Target(target.part, current._spreadsheet_text_nodes(item),
                           cell=cell, worksheet_part=target.worksheet_part, original_shared_index=index)
     tree, current_tree = original._tree(target.part), current._tree(target.part)
-    namespaces = {key: value for key, value in tree.getroot().nsmap.items() if key}
 
     def locate(node):
+        # Excel may declare DrawingML prefixes only on a chart's rich text.
+        namespaces = {key: value for key, value in node.nsmap.items() if key}
         matches = current_tree.xpath(tree.getpath(node), namespaces=namespaces)
         if (
             len(matches) != 1

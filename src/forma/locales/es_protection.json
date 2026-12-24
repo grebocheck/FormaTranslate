@@ -2,5 +2,6 @@
   "Прихований вміст Office виключено з перекладу та контексту.": "El contenido oculto de Office se excluye de la traducción y del contexto.",
   "Заголовки таблиць XLSX збережено для сумісності зі структурованими посиланнями.": "Se conservan los encabezados de las tablas XLSX para mantener las referencias estructuradas.",
   "Текстові дані, від яких можуть залежати формули XLSX, збережено. Перевірте результати обчислень.": "Se conserva el texto del que pueden depender las fórmulas XLSX. Revise los resultados de los cálculos.",
-  "Записаний текст Word не відповідає перевіреному перекладу.": "El texto guardado en Word no coincide con la traducción verificada."
+  "Записаний текст Word не відповідає перевіреному перекладу.": "El texto guardado en Word no coincide con la traducción verificada.",
+  "Назви аркушів, формули та числа збережено. Текстові кеші діаграм оновлюються лише за перевіреними посиланнями на перекладені комірки.": "Se conservan los nombres de las hojas, las fórmulas y los números. El texto en caché de los gráficos solo se actualiza cuando se comprueban las referencias a celdas traducidas."
 }

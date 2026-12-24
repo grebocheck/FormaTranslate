@@ -31,6 +31,7 @@ from forma.translation.quality import immutable_spans
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 C = "http://schemas.openxmlformats.org/drawingml/2006/chart"
+C15 = "http://schemas.microsoft.com/office/drawing/2012/chart"
 S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
@@ -145,6 +146,8 @@ class OfficeDocument:
         if suffix == ".docx" and self.extraction_profile == 2:
             self.extraction_profile = 1
         self._protect_office = extraction_profile in (None, *WORD_HIDDEN_PROFILES, *XLSX_PROTECTED_PROFILES)
+        self._read_excel_charts = extraction_profile in (None, 22)
+        self.excel_charts = None
         self.hidden_nodes = set()
         self.chart_labels = None
         try:
@@ -472,8 +475,15 @@ class OfficeDocument:
             from forma.documents.xlsx_protection import WorkbookProtection
 
             protection = WorkbookProtection(self, workbook, sheet_names, sheets)
+            if self._read_excel_charts and any(part.startswith("xl/charts/") for part in self.parts):
+                from forma.documents.xlsx_charts import ExcelCharts
+
+                self.excel_charts = ExcelCharts(self, sheet_names, protection)
+                if self.excel_charts.active:
+                    self.extraction_profile = 22
             if protection.active:
-                self.extraction_profile = 21 if protection.extended or self.extraction_profile == 21 else 19
+                if self.extraction_profile != 22:
+                    self.extraction_profile = 21 if protection.extended or self.extraction_profile == 21 else 19
                 if protection.has_hidden:
                     self._hidden_content_issue()
                 self.issues.extend(protection.issues)
@@ -546,6 +556,9 @@ class OfficeDocument:
                     original_shared_index=index,
                 )
         for part in self.parts:
+            if self.excel_charts and part in self.excel_charts.parts:
+                self.excel_charts.extract(self, part)
+                continue
             if protection and part in protection.hidden_parts:
                 continue
             if re.fullmatch(r"xl/(drawings|charts)/[^/]+\.xml", part):
@@ -567,17 +580,21 @@ class OfficeDocument:
         self.issues.append(
             Issue(
                 "sheet_names_preserved",
+                "Назви аркушів, формули та числа збережено. Текстові кеші діаграм оновлюються лише за перевіреними посиланнями на перекладені комірки."
+                if self.extraction_profile == 22 else
                 "Назви аркушів, формули, числові комірки та кеші діаграм залишено без змін.",
                 severity="info",
             )
         )
 
     def _related_parts(self, part: str, relationship_type: str) -> list[str]:
+        return [target for _, target in self._relationships(part, relationship_type)]
+
+    def _relationships(self, part: str, relationship_type: str):
         directory, filename = posixpath.split(part)
         relationships = f"{directory}/_rels/{filename}.rels"
         if relationships not in self.parts:
-            return []
-        targets = []
+            return
         for relation in self._tree(relationships).getroot():
             if relation.get("TargetMode") == "External" or not relation.get("Type", "").endswith(
                 f"/{relationship_type}"
@@ -588,8 +605,7 @@ class OfficeDocument:
                 target.lstrip("/") if target.startswith("/") else f"{directory}/{target}"
             )
             if resolved in self.parts:
-                targets.append(resolved)
-        return targets
+                yield relation.get("Id"), resolved
 
     def _sheet_names(self, workbook: etree._ElementTree) -> dict[str, str]:
         relationships = "xl/_rels/workbook.xml.rels"
@@ -753,6 +769,9 @@ class OfficeDocument:
                 continue
             if values == tuple(node.text or "" for node in target.nodes):
                 continue
+            if self.excel_charts and target.cell is not None:
+                for part, node in self.excel_charts.linked_points(target):
+                    replace_text(editable(part, node), "".join(values))
             if target.original_shared_index is not None and target.cell is not None:
                 if shared_items is None:
                     shared_items = list(self._tree(target.part).iter(f"{{{S}}}si"))
