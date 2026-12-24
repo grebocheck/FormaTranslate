@@ -171,7 +171,10 @@ def _run_application(files: list[str] | None, screenshot: str | None) -> int:
             app.exit(0 if window.grabWindow().save(screenshot) else 2)
 
         QTimer.singleShot(1800, capture)
-    result = app.exec()
+    try:
+        result = app.exec()
+    finally:
+        backend._local_setup.close()
     if screenshot:
         capture_state["finished"] = True
     # Destroy QML bindings while their Python context object still exists.

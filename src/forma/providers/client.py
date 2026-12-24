@@ -35,6 +35,7 @@ from forma.providers.request_layout import (
 )
 from forma.providers.responses import response_text
 from forma.settings.config import Settings
+from forma.settings.connection import is_loopback_url
 
 _PACING_LOCK = threading.Lock()
 _PACING_DEADLINES: dict[str, float] = {}
@@ -321,6 +322,7 @@ class Provider:
             headers=request_headers(settings),
             timeout=settings.timeout,
             transport=transport,
+            trust_env=not is_loopback_url(self.base),
             follow_redirects=False,
         )
 

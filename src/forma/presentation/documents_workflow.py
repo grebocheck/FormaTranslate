@@ -593,6 +593,7 @@ class DocumentWorkflow:
         self._inspection_pending.clear()
         for inspection in self._inspection_active.values():
             inspection.cancelled.set()
+        self._local_setup.cancel.set()
         self._preview.close()
         if not self._threads:
             return True

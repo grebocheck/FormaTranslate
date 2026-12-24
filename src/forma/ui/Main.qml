@@ -45,6 +45,19 @@ ApplicationWindow {
         ? backend.settings.connectionHost + " · " + backend.settings.model
         : qsTr("Підключення не налаштовано")
     property int page: 0
+    property int guideReturnPage: 0
+    function leaveGuide() { page = guideReturnPage }
+    function openLocalGuide(service) {
+        if (reviewLocked || backend.busy) return
+        if (page < 5) guideReturnPage = page
+        localGuide.service = backend.localSetup.operation ? backend.localSetup.service : service
+        page = 5
+    }
+    function openDemo() {
+        if (reviewLocked) return
+        if (page < 5) guideReturnPage = page
+        page = 6
+    }
     property int connectionReturnPage: -1
     function configureConnection() {
         connectionReturnPage = connectionError ? page : -1
@@ -52,7 +65,7 @@ ApplicationWindow {
         if (connectionReturnPage >= 0) Qt.callLater(settingsPage.focusConnection)
     }
     onPageChanged: {
-        if (page !== 2) connectionReturnPage = -1
+        if (page !== 2 && page < 5) connectionReturnPage = -1
         if (page === 0 || page === 1) backend.setWorkspaceMode(page === 1 ? "review" : "translation")
         if (page === 2) backend.refreshWorkerAvailability()
         if (page === 1 || page === 3) backend.refreshFileAvailability()
@@ -101,7 +114,8 @@ ApplicationWindow {
 
     onClosing: function(close) { close.accepted = backend.requestClose() }
     Component.onCompleted: { root.page = backend.workspaceMode === "review" ? 1 : 0; loadConfig(); syncMemoryLanguages(); backend.usage.refresh() }
-    Shortcut { sequences: [StandardKey.Open]; enabled: root.page !== 4 && backend.canAddDocuments && !root.reviewLocked; onActivated: backend.pickDocuments() }
+    Shortcut { sequences: [StandardKey.Open]; enabled: root.page < 4 && backend.canAddDocuments && !root.reviewLocked; onActivated: backend.pickDocuments() }
+    Shortcut { sequence: "Escape"; enabled: root.page >= 5; onActivated: root.leaveGuide() }
     Timer { interval: 1000; repeat: true; running: backend.translating; onTriggered: root.clockNow = Date.now() }
 
     Timer { interval: 5000; repeat: true; running: root.visible; onTriggered: backend.usage.refresh() }
@@ -147,6 +161,19 @@ ApplicationWindow {
             Image { Layout.preferredWidth: 28; Layout.preferredHeight: 28; source: "forma.svg"; sourceSize.width: 56; sourceSize.height: 56; smooth: true }
             PageControls.LabelText { text: "Forma"; font.pixelSize: 21; font.weight: Font.DemiBold }
             Item { Layout.fillWidth: true }
+            PageControls.Action {
+                objectName: "localShortcut"; text: backend.localSetup.operation === "pull"
+                    ? qsTr("Завантаження…") : backend.settings.providerPreset === "lmstudio" ? "LM Studio" : "Ollama"
+                visible: root.page !== 5 && (!!backend.localSetup.operation || (root.page !== 2
+                    && ["lmstudio", "ollama"].indexOf(backend.settings.providerPreset) >= 0))
+                enabled: !root.reviewLocked && !backend.busy; implicitHeight: 34; subtle: true; iconName: "monitor"
+                onClicked: root.openLocalGuide(backend.settings.providerPreset)
+            }
+            PageControls.Action {
+                objectName: "demoShortcut"; text: qsTr("Демо"); iconName: "play"; subtle: true
+                visible: root.page !== 6 && (backend.documentCount > 0 || root.page > 0)
+                enabled: !root.reviewLocked; implicitHeight: 34; onClicked: root.openDemo()
+            }
             PageControls.Caption {
                 text: root.connectionProgress || (backend.reviewEditing ? qsTr("Редагування перекладу") : backend.recognizingScan ? backend.scanMessage : backend.paused ? qsTr("На паузі") : backend.translating ? backend.queueSummary : backend.busy ? qsTr("Виконуємо завдання…") : root.connectionLabel)
                 color: backend.busy ? root.accent : root.muted
@@ -207,14 +234,14 @@ ApplicationWindow {
     ColumnLayout {
         anchors.fill: parent; anchors.margins: 16; spacing: 12
         RowLayout {
-            visible: root.page > 1
+            visible: root.page > 1 && root.page < 5
             Layout.fillWidth: true; spacing: 16
-            PageControls.LabelText { text: root.titles[root.page]; font.pixelSize: 26; font.weight: Font.Medium; Layout.fillWidth: true }
+            PageControls.LabelText { text: root.titles[root.page] || ""; font.pixelSize: 26; font.weight: Font.Medium; Layout.fillWidth: true }
         }
         Rectangle {
             objectName: "noticeBanner"
             Layout.fillWidth: true; implicitHeight: noticeRow.implicitHeight + 22
-            visible: backend.message.length > 0 && backend.messageKind !== "success"
+            visible: backend.message.length > 0 && (backend.messageKind !== "success" || root.page === 6)
             color: backend.messageKind === "error" ? Theme.dangerFill : backend.messageKind === "warning" ? Theme.warningFill : Theme.accentLight
             border.color: backend.messageKind === "error" ? Theme.dangerLine : backend.messageKind === "warning" ? Theme.warningLine : Theme.accentLine
             radius: 6
@@ -245,8 +272,18 @@ ApplicationWindow {
                 onInstructionsRequested: instructionsDialog.open()
                 onConfigureRequested: root.configureConnection()
             }
+            LocalSetupPage {
+                id: localGuide
+                onBackRequested: root.leaveGuide()
+                onModelChosen: function(service, model) {
+                    if (!settingsPage.applyLocalModel(service, model)) return
+                    if (root.guideReturnPage !== 2) root.connectionReturnPage = root.guideReturnPage
+                    root.page = 2
+                }
+            }
+            DemoPage { onBackRequested: root.leaveGuide() }
         }
-        PageControls.Caption { text: root.page === 4 ? qsTr("Текст і фото для перекладу надсилаються вибраному AI-сервісу.") : qsTr("Документи зберігаються локально. Текст для перекладу надсилається вибраному AI-сервісу."); font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight }
+        PageControls.Caption { visible: root.page < 5; text: root.page === 4 ? qsTr("Текст і фото для перекладу надсилаються вибраному AI-сервісу.") : qsTr("Документи зберігаються локально. Текст для перекладу надсилається вибраному AI-сервісу."); font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight }
     }
 
     function saveConfig() { return settingsPage.saveConfig() }

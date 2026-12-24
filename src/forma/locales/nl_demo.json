@@ -1,0 +1,16 @@
+{
+  "Назад": "Terug",
+  "Готові приклади": "Kant-en-klare voorbeelden",
+  "Без запитів до API": "Geen API-verzoeken",
+  "Один термін у двох файлах": "Eén term in twee bestanden",
+  "Виберіть переклад і порівняйте замовлення з розрахунком.": "Kies een vertaling en vergelijk de bestelling met het kostenoverzicht.",
+  "Суми збігаються": "De totalen komen overeen",
+  "Показати замовлення": "Bestelling tonen",
+  "Показати формули Excel": "Excel-formules tonen",
+  "Зберегти переклади (ZIP)": "Vertalingen opslaan (ZIP)",
+  "Зберегти оригінали (ZIP)": "Originelen opslaan (ZIP)",
+  "Зберегти приклади": "Voorbeelden opslaan",
+  "Не вдалося зберегти приклади.": "De voorbeelden konden niet worden opgeslagen.",
+  "Приклади збережено у ZIP.": "De voorbeelden zijn opgeslagen als ZIP-bestand.",
+  "Вкажіть назву файлу з розширенням .zip.": "Voer een bestandsnaam in die eindigt op .zip."
+}

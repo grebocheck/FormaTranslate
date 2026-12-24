@@ -15,6 +15,7 @@ from forma.localization.catalog import available_languages, match_language, set_
 from forma.localization.catalog import translate_ui_message as tr
 from forma.memory.store import TranslationMemory
 from forma.persistence.library import TranslationLibrary
+from forma.presentation.demo import export_demo
 from forma.presentation.document_model import DocumentListModel
 from forma.presentation.documents_workflow import DocumentInspection, DocumentWorkflow
 from forma.presentation.file_availability import FileAvailability
@@ -29,6 +30,7 @@ from forma.presentation.recovery_workflow import RecoveryWorkflow
 from forma.presentation.review_workflow import ReviewWorkflow
 from forma.presentation.session_workflow import SessionWorkflow
 from forma.presentation.settings_workflow import SettingsWorkflow
+from forma.presentation.setup_workflow import SetupWorkflow, open_setup_link
 from forma.presentation.usage_controller import UsageController
 from forma.providers.presets import provider_presets
 from forma.settings.config import Settings, load_preferences
@@ -68,6 +70,7 @@ class Backend(
     closedReady = Signal()
     workerAvailabilityReady = Signal(int, object)
     settingsSaved = Signal()
+    localSetupChanged = Signal()
 
     def __init__(self):
         super().__init__()
@@ -160,6 +163,7 @@ class Backend(
         except FormaError as exc:
             self._memory_message, self._memory_message_error = str(exc), True
         self._closing = False
+        self._local_setup = SetupWorkflow(self)
         self._pickers = FilePickers(self)
         self._queue = None
         self._run_options = None
@@ -1059,6 +1063,26 @@ class Backend(
     @Slot()
     def openFailureReport(self):
         return DocumentWorkflow.openFailureReport(self)
+
+    @Slot(str)
+    def exportDemo(self, variant):
+        export_demo(self, variant)
+
+    @Slot(str)
+    def openSetupLink(self, name):
+        open_setup_link(self, name)
+
+    @Property("QVariantMap", notify=localSetupChanged)
+    def localSetup(self):
+        return dict(self._local_setup.state)
+
+    @Slot(str, str, str)
+    def runLocalSetup(self, service, operation, model):
+        self._local_setup.run(service, operation, model)
+
+    @Slot()
+    def cancelLocalSetup(self):
+        self._local_setup.cancel.set()
 
     @Slot(result=bool)
     def requestClose(self):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from ipaddress import ip_address
 from urllib.parse import urlsplit, urlunsplit
 
 from forma.core.models import FormaError
@@ -37,6 +38,17 @@ def _url(base_url: str):
     if port is not None and (parsed.scheme, port) not in {("https", 443), ("http", 80)}:
         host += f":{port}"
     return parsed, host
+
+
+def is_loopback_url(url: str) -> bool:
+    """Do not send local model traffic through a system or environment proxy."""
+    host = (urlsplit(url).hostname or "").rstrip(".")
+    if host == "localhost":
+        return True
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def connection_identity(base_url: str, api_mode: str = "chat") -> ConnectionIdentity:

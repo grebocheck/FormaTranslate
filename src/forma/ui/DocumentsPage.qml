@@ -116,8 +116,21 @@ ColumnLayout {
             }
             RowLayout {
                 objectName: "documentModelSummary"
-                visible: !!page.modelPlan.model
+                visible: !!page.modelPlan.model && (page.hasDocument || !shell.connectionError)
                 Layout.fillWidth: true; spacing: 12
+                PageControls.Select {
+                    id: reviewMode; objectName: "reviewModeSelector"; Accessible.name: qsTr("Редакторська перевірка")
+                    visible: !page.modelPlan.recorded && !page.modelPlan.directPdf && !shell.connectionError
+                    model: ["translate", "review"]; optionLabels: [qsTr("Без редактури"), qsTr("З редактурою")]
+                    currentIndex: review.checked ? 1 : 0; enabled: !backend.busy && !shell.reviewLocked
+                    implicitHeight: 30; implicitWidth: Math.ceil(Math.max(plainSize.width, reviewSize.width)) + 52
+                    TextMetrics { id: plainSize; font: reviewMode.font; text: reviewMode.optionLabels[0] }
+                    TextMetrics { id: reviewSize; font: reviewMode.font; text: reviewMode.optionLabels[1] }
+                    onActivated: function(index) {
+                        review.checked = index === 1
+                        page.saveWorkspaceOptions()
+                    }
+                }
                 PageControls.Caption {
                     id: draftLabel; objectName: "documentTranslationModel"
                     text: qsTr("Переклад") + " · " + (page.modelPlan.model || "")
@@ -176,7 +189,7 @@ ColumnLayout {
             }
 
             RowLayout {
-                visible: !!shell.connectionError || !!shell.connectionProgress || backend.translating
+                visible: (!!shell.connectionError && page.hasDocument) || !!shell.connectionProgress || backend.translating
                 Layout.fillWidth: true; spacing: 8
                 PageControls.Caption {
                     objectName: "documentConnectionHint"
@@ -331,19 +344,19 @@ ColumnLayout {
                     }
                 }
             }
+            StartPanel {
+                visible: !page.hasDocument && !page.hasPdfTools
+                shell: page.shell
+                Layout.fillWidth: true; Layout.fillHeight: true
+            }
             Item {
-                visible: !page.hasPagePreview && !page.hasPreview && !page.hasPdfTools; Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 24
+                visible: page.hasDocument && !page.hasPagePreview && !page.hasPreview && !page.hasPdfTools; Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 24
                 ColumnLayout {
                     anchors.centerIn: parent; width: Math.max(0, Math.min(440, parent.width - 24)); spacing: 10
                     BusyIndicator { visible: page.document.status === "loading"; running: visible; Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 28; Layout.preferredHeight: 28 }
                     PageControls.Caption {
                         Layout.fillWidth: true; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter
-                        text: !page.hasDocument ? qsTr("Додайте документи до сесії, щоб почати переклад.") : page.document.status === "loading" ? qsTr("Завантажуємо текст документа…") : page.document.status === "empty" ? page.document.statusText : page.isPdf ? qsTr("Перегляд PDF доступний у файлі оригіналу.") : qsTr("Попередній перегляд тексту недоступний.")
-                    }
-                    PageControls.Action {
-                        objectName: "addSessionDocumentsButton"; text: qsTr("Додати файли"); iconName: "add"; primary: true
-                        visible: !page.hasDocument; Layout.alignment: Qt.AlignHCenter
-                        enabled: backend.canAddDocuments && !shell.reviewLocked; onClicked: backend.pickDocuments()
+                        text: page.document.status === "loading" ? qsTr("Завантажуємо текст документа…") : page.document.status === "empty" ? page.document.statusText : page.isPdf ? qsTr("Перегляд PDF доступний у файлі оригіналу.") : qsTr("Попередній перегляд тексту недоступний.")
                     }
                 }
             }

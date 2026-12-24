@@ -1,5 +1,11 @@
 # Document compatibility and release validation
 
+## 0.20.0 · First launch and local connections
+
+Linux offscreen checks exercised the first-run flow at 960 × 680 in all 12 interface languages, both themes and 100%, 150% and 200% scaling. The demo exports synthetic DOCX and XLSX pairs. Tests inspect their contents, formatting, formulas, cached values and relationships. The selected term changes the prepared translation only.
+
+A first-run QML test used a loopback Ollama HTTP test double with a synthetic DOCX. Opening the guide made zero requests. The server saw a catalog check, followed after explicit model selection, save and translation by one request each for terminology, translation and editing. All five edited segments, the heading and table, the unchanged input hash and the report were verified. Other offline tests cover interrupted downloads, retry, process ownership and local proxy bypass for model lookup, translation and PDF forwarding. These checks establish application behavior with test doubles. Actual model accuracy, GPU support, installation and live model downloads require separate testing.
+
 ## 0.19.0 · Provider defaults and Office validation
 
 On Linux, all six built-in provider presets completed a synthetic DOCX translation, editorial pass and export using HTTP test doubles. The Free Tier timing delay was disabled for this document test. Separate tests cover pacing and quota errors. A real BabelDOC 0.7.1 worker translated a synthetic PDF through the local Responses test server. The second run made zero generation requests. These checks do not measure linguistic quality or account access.

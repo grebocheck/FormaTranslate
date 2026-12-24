@@ -2,6 +2,14 @@
 
 Versions follow semantic versioning. Changes before 1.0 may evolve as document compatibility improves.
 
+## 0.20.0 — 2026-12-24
+
+- Explore an offline Word and Excel example in any of the 12 interface languages. Compare wording, inspect formulas and export prepared files without an account, model or key.
+- Choose a personal cloud API key or a local model from the start screen. Open an official key page, check Ollama or LM Studio, and confirm a model in Settings before using it. Nothing is installed or downloaded on first launch.
+- Optionally run an installed Ollama server for the session. Request a Qwen download explicitly, see progress and cancel it. Forma only stops its own server. Local model traffic bypasses environment proxies.
+- Switch the editing pass on or off beside the translation plan. See both models and stage progress, open the output folder from the sidebar and retry failed segments without discarding completed drafts.
+- Wait for initial document inspection before starting a batch. Support opt-in reuse of matching Word and Excel repetitions in a project, improve large workbook editing and translate visible Excel chart labels while preserving formula references.
+
 ## 0.19.0 — 2026-12-22
 
 - Start new OpenAI profiles on the Responses API with GPT-6 Luna for translation, GPT-6.1 Terra for editing and low reasoning effort. Add a stateless Responses adapter for direct PDF translation with BabelDOC.

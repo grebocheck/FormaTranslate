@@ -131,6 +131,26 @@ RowLayout {
                     text: qsTr("Документи цієї сесії з’являться тут."); horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
                 }
             }
+            PageControls.Divider { }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 4
+                PageControls.Action {
+                    objectName: "openOutputFolder"; iconName: "folder"; hint: qsTr("Відкрити папку перекладів")
+                    implicitWidth: 32; implicitHeight: 32; enabled: !!backend.outputFolder
+                    subtle: true; onClicked: backend.openPath(backend.outputFolder)
+                }
+                PageControls.Caption {
+                    objectName: "outputFolderPath"; text: backend.outputFolder
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideMiddle
+                    ToolTip.visible: folderHover.hovered; ToolTip.text: text
+                    HoverHandler { id: folderHover }
+                }
+                PageControls.Action {
+                    objectName: "changeOutputFolder"; iconName: "edit"; hint: qsTr("Папка перекладів…")
+                    implicitWidth: 32; implicitHeight: 32; enabled: !backend.busy && !shell.reviewLocked
+                    subtle: true; onClicked: backend.pickOutputFolder()
+                }
+            }
             PageControls.Caption {
                 text: qsTr("Збережіть або скасуйте правку, щоб перейти до іншого документа.")
                 visible: backend.reviewEditing; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.accent; font.pixelSize: 11

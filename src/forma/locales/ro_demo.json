@@ -1,0 +1,16 @@
+{
+  "Назад": "Înapoi",
+  "Готові приклади": "Exemple pregătite",
+  "Без запитів до API": "Fără solicitări API",
+  "Один термін у двох файлах": "Un termen în două fișiere",
+  "Виберіть переклад і порівняйте замовлення з розрахунком.": "Alege o traducere și compară comanda cu defalcarea costurilor.",
+  "Суми збігаються": "Totalurile coincid",
+  "Показати замовлення": "Arată comanda",
+  "Показати формули Excel": "Arată formulele Excel",
+  "Зберегти переклади (ZIP)": "Salvează traducerile (ZIP)",
+  "Зберегти оригінали (ZIP)": "Salvează originalele (ZIP)",
+  "Зберегти приклади": "Salvează exemplele",
+  "Не вдалося зберегти приклади.": "Nu s-au putut salva exemplele.",
+  "Приклади збережено у ZIP.": "Exemplele au fost salvate într-un fișier ZIP.",
+  "Вкажіть назву файлу з розширенням .zip.": "Introdu un nume de fișier cu extensia .zip."
+}

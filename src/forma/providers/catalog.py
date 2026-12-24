@@ -10,6 +10,7 @@ import httpx
 
 from forma.core.models import FormaError
 from forma.settings.config import Settings
+from forma.settings.connection import is_loopback_url
 
 MAX_RESPONSE_BYTES = 1024 * 1024
 MAX_PAGES = 20
@@ -65,6 +66,7 @@ def list_models(settings: Settings) -> list[str]:
         with httpx.Client(
             headers=request_headers(settings),
             timeout=min(settings.timeout, 20),
+            trust_env=not is_loopback_url(endpoint),
             follow_redirects=False,
         ) as client:
             for _ in range(MAX_PAGES):

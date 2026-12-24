@@ -1,0 +1,16 @@
+{
+  "Назад": "Voltar",
+  "Готові приклади": "Exemplos prontos",
+  "Без запитів до API": "Sem solicitações à API",
+  "Один термін у двох файлах": "Um termo em dois arquivos",
+  "Виберіть переклад і порівняйте замовлення з розрахунком.": "Escolha uma tradução e compare o pedido com o detalhamento dos custos.",
+  "Суми збігаються": "Os totais coincidem",
+  "Показати замовлення": "Mostrar pedido",
+  "Показати формули Excel": "Mostrar fórmulas do Excel",
+  "Зберегти переклади (ZIP)": "Salvar traduções (ZIP)",
+  "Зберегти оригінали (ZIP)": "Salvar originais (ZIP)",
+  "Зберегти приклади": "Salvar exemplos",
+  "Не вдалося зберегти приклади.": "Não foi possível salvar os exemplos.",
+  "Приклади збережено у ZIP.": "Exemplos salvos em um arquivo ZIP.",
+  "Вкажіть назву файлу з розширенням .zip.": "Digite um nome de arquivo com a extensão .zip."
+}

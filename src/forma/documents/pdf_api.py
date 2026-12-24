@@ -37,6 +37,7 @@ from forma.providers.protocol import (
     request_headers,
     terminal_quota_error,
 )
+from forma.settings.connection import is_loopback_url
 from forma.translation.quality import QUANTITY_UNIT_MESSAGE, quantity_units_conflict
 
 MAX_BODY = 4 * 1024 * 1024
@@ -340,6 +341,7 @@ class PDFAPI:
         self.semaphore = asyncio.Semaphore(self.workers)
         self.client = httpx.AsyncClient(
             timeout=self.settings.timeout,
+            trust_env=not is_loopback_url(self.upstream_base),
             follow_redirects=False,
             limits=httpx.Limits(
                 max_connections=self.workers, max_keepalive_connections=self.workers

@@ -23,7 +23,7 @@ Screenshots use synthetic documents and manually entered English–Ukrainian tra
 
 Get the ZIP for your platform from **[GitHub Releases](https://github.com/grebocheck/FormaTranslate/releases)** and **extract the entire archive**. Python and a `.env` file are not needed.
 
-Version **0.19.0** targets Linux x86-64 and the full Windows x86-64 candidate. The Windows build is tested under Wine and still needs native Windows validation. For Apple Silicon, the latest available [macOS build is 0.17.0](https://github.com/grebocheck/FormaTranslate/releases/tag/v0.17.0). It predates the new protections for hidden content and spreadsheet formulas. Use the current source if you need those fixes on macOS.
+Version **0.20.0** targets Linux x86-64 and the full Windows x86-64 candidate. The Windows build is tested under Wine and still needs native Windows validation. For Apple Silicon, the latest available [macOS build is 0.17.0](https://github.com/grebocheck/FormaTranslate/releases/tag/v0.17.0). It predates the new protections for hidden content and spreadsheet formulas. Use the current source if you need those fixes on macOS.
 
 - **Windows:** launch `Forma-windows-x86_64.exe` from the extracted folder. Candidate builds include `candidate` in the executable name. Keep `_internal` and all other files beside the executable when moving or updating it.
 - **Linux:** launch `Forma-linux-x86_64` from the extracted folder, keeping `_internal` and the other files together. If necessary, make it runnable with `chmod +x Forma-linux-x86_64`. The current Linux binary requires **glibc 2.43 or newer** (built on Ubuntu 26.04); use the source installation on older distributions.
@@ -31,9 +31,15 @@ Version **0.19.0** targets Linux x86-64 and the full Windows x86-64 candidate. T
 
 Dependencies load from the extracted application rather than unpacking on every startup. See each release's platform validation notes for the checks performed on its downloads.
 
-1. Open **Settings**, choose a provider, enter its API key if required and save. A new OpenAI connection uses the Responses API with GPT-6 Luna for translation and GPT-6.1 Terra for review. To update a saved preset, choose **Restore recommended settings**, check the draft and save. [Compare provider defaults](docs/PROVIDERS.md).
+### Try Forma before connecting a model
+
+Choose **Try the demo**. Compare an order in Word and a quote in Excel, switch between *Supplier* and *Vendor* and inspect the spreadsheet formulas. Save either the originals or the translated files as a ZIP. The example uses prepared files and works offline without a key or a model. It leaves your own session untouched.
+
+### Translate your files
+
+1. Choose **Your API key** for a cloud service or **Local model** for Ollama or LM Studio. Forma supplies no account, inference service or API credit. Check the settings and click **Save**. **Save and test** also sends a short model request that may be billed. A new OpenAI connection uses the Responses API with GPT-6 Luna for translation and GPT-6.1 Terra for review. To update a saved preset, choose **Restore recommended settings**, check the draft and save. [Compare provider defaults](docs/PROVIDERS.md).
 2. Add DOCX, XLSX, PPTX, ODT, ODS, ODP, TXT, Markdown, HTML, SRT, WebVTT, EPUB or PDF files and select the source and target languages. **Translate** prepares scanned PDFs through OCR and continues automatically; additional PDF actions also allow preparation before translation.
-3. Translate, then switch the selected document to **Review**. The same document list stays visible in both modes.
+3. Choose whether to include an AI editing pass before translating. The extra pass can use additional requests. After translation, switch the selected document to **Review**. The same document list stays visible in both modes.
 
 Documents form one automatically saved session. Switch files in the left sidebar; Forma remembers the selected document and each report's fragment, search and filter. Historical results opened for review join the list without being queued for another translation. **Parameters** contains terminology, memory, instructions and editorial options; **Actions** beside the document contains file and queue operations. The primary translation button shows how many pending documents it will process and does not silently rerun completed files.
 
@@ -53,7 +59,9 @@ Release descriptions provide direct platform download links. The **Sources** arc
 
 DOCX, XLSX, PPTX, ODT, ODS, ODP, TXT, Markdown, HTML, SRT, WebVTT and EPUB work directly. **Direct PDF translation uses BabelDOC; scanned PDF preparation uses the local OCR helper**. Complete Windows and macOS builds include both engines and their local assets; Linux and source installations use separate workers. See [PDF setup](docs/PDF.md), [complete Windows builds](docs/WINDOWS-RUNTIME.md) and [complete macOS builds](docs/MACOS-RUNTIME.md). Some OpenAI-compatible providers omit features used by particular API modes; choose the mode and response format supported by yours.
 
-For a model running on your own computer, choose **LM Studio (local)** or **Ollama (local)** in Settings, load the server's model list and select an installed model. These presets fill in editable connection fields and clear old model names; they make no requests until you ask. Neither server nor translation model is bundled with Forma. Follow the [local AI setup guide in Ukrainian](docs/LOCAL-AI.uk.md) for installation, authentication and a short compatibility check.
+Open **Settings → Local model** and check the server. Choose an installed model and save the connection. If needed, use the official installation links. With your permission, Forma can start an installed Ollama server and ask it to download a model. The server and language models are separate downloads. Opening the guide does not scan ports, install software or fetch weights.
+
+The guide queries a loopback address without sending documents or keys. Check the server’s routing before sharing sensitive text. A server running on your machine can forward requests to another device or a cloud service. For authentication and custom addresses use the editable settings. See the [local AI guide in Ukrainian](docs/LOCAL-AI.uk.md).
 
 | Local preset | Default API address |
 | --- | --- |

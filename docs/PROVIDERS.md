@@ -2,13 +2,13 @@
 
 Forma supports OpenAI-compatible Chat Completions, OpenAI Responses, native Gemini `generateContent` and native Anthropic Claude Messages. These connections work for DOCX/XLSX, quick text and photo translation. Forma’s local bridge connects BabelDOC to all four modes for direct PDF translation. No provider SDK or hosted relay is required.
 
-An external **LM Studio** or **Ollama** server can supply a local model through an OpenAI-compatible `chat` connection. Select the matching local preset, click **Refresh models** and choose an installed model. The presets only fill editable settings: neither server nor translation model is bundled or started by Forma. See the [Ukrainian local AI guide](LOCAL-AI.uk.md) for setup, authentication, structured-output requirements and validation limits.
+Use **Settings → Local model** to check an unauthenticated **LM Studio** or **Ollama** server on the default loopback port. The guide reads the native model catalog only after a click. It can start an installed Ollama server for the current session and request a model download with your consent. Confirm the selected model in Settings. Translation uses OpenAI-compatible `chat`. For authenticated servers, nonstandard ports or an older catalog API, use the editable preset and **Refresh models** or enter the model name. See the [Ukrainian local AI guide](LOCAL-AI.uk.md).
 
 ## Configure in the application
 
 1. Open **Settings** and select a provider preset.
 2. Enter an API key if the provider requires one. Local servers without authentication can leave it empty. For a required key, choose whether to store it in the operating system's credential vault or keep it for the session.
-3. Check access to both models, then save. **Refresh models** reads the provider's catalog; **Test connection** makes a small generation request to the translation model. It consumes quota and may be billed. A separate editor can require additional model access.
+3. Check access to both models, then save. **Refresh models** reads the provider's catalog; **Save and test** makes a small generation request to the translation model. It consumes quota and may be billed. A separate editor can require additional model access.
 4. Translate as usual. Photos need a model supporting image input. An optional editor model must belong to the same provider connection.
 
 Presets are editable starting points, not separate accounts or subscriptions. Selecting a preset does not save settings, send requests, create a key or change billing. Changing providers clears a typed key; an already saved key is only reused for the matching endpoint. Switching between Gemini presets keeps access to the same endpoint's saved key.
