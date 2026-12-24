@@ -12,6 +12,7 @@ ColumnLayout {
     property alias autoGlossary: autoGlossary
     readonly property var document: backend.selectedDocument
     readonly property bool hasDocument: !!document.id
+    readonly property bool readingDocuments: !backend.translating && backend.loadingDocumentCount > 0
     readonly property bool isPdf: document.format === "PDF"
     readonly property bool hasPagePreview: hasDocument && backend.documentCapabilities(document.format).page_preview
     readonly property bool hasPdfTools: isPdf && !document.history && document.status !== "done" || backend.recognizingScan
@@ -96,10 +97,15 @@ ColumnLayout {
                 }
                 PageControls.Action {
                     objectName: "translateButton"
-                    iconName: shell.preparingDocuments ? "document" : backend.translating ? (backend.paused ? "play" : "pause") : "translate"
-                    text: shell.preparingDocuments ? qsTr("Підготовка…") : backend.translating ? (backend.paused ? qsTr("Продовжити") : qsTr("Пауза")) : (page.width >= 900 ? qsTr("Перекласти документи (%1)") : qsTr("Перекласти (%1)")).arg(backend.pendingDocumentCount)
+                    iconName: shell.preparingDocuments || page.readingDocuments ? "document" : backend.translating ? (backend.paused ? "play" : "pause") : "translate"
+                    text: {
+                        if (shell.preparingDocuments) return qsTr("Підготовка…")
+                        if (backend.translating) return backend.paused ? qsTr("Продовжити") : qsTr("Пауза")
+                        if (page.readingDocuments) return qsTr("Завантажуємо…") + " " + (backend.documentCount - backend.loadingDocumentCount) + "/" + backend.documentCount
+                        return (page.width >= 900 ? qsTr("Перекласти документи (%1)") : qsTr("Перекласти (%1)")).arg(backend.pendingDocumentCount)
+                    }
                     primary: true; implicitHeight: 36; Layout.topMargin: 18
-                    enabled: !shell.preparingDocuments && !shell.reviewLocked && (backend.translating || (!backend.busy && backend.pendingDocumentCount > 0 && !shell.connectionError && !shell.needsSourceLanguage && !shell.sameLanguage))
+                    enabled: !page.readingDocuments && !shell.preparingDocuments && !shell.reviewLocked && (backend.translating || (!backend.busy && backend.pendingDocumentCount > 0 && !shell.connectionError && !shell.needsSourceLanguage && !shell.sameLanguage))
                     onClicked: backend.translating ? backend.togglePause() : backend.start(shell.sourceCodes[sourceLanguage.currentIndex], shell.targetCodes[targetLanguage.currentIndex], domain.currentText, review.checked, autoGlossary.checked)
                 }
                 PageControls.Action { text: ""; hint: qsTr("Стоп"); Accessible.name: hint; iconName: "stop"; objectName: "cancelButton"; visible: backend.translating || backend.recognizingScan; implicitHeight: 36; Layout.topMargin: 18; onClicked: backend.cancel() }

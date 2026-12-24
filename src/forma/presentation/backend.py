@@ -16,7 +16,7 @@ from forma.localization.catalog import translate_ui_message as tr
 from forma.memory.store import TranslationMemory
 from forma.persistence.library import TranslationLibrary
 from forma.presentation.document_model import DocumentListModel
-from forma.presentation.documents_workflow import DocumentWorkflow
+from forma.presentation.documents_workflow import DocumentInspection, DocumentWorkflow
 from forma.presentation.file_availability import FileAvailability
 from forma.presentation.file_dialogs import FilePickers
 from forma.presentation.glossary_controller import GlossaryController
@@ -91,7 +91,7 @@ class Backend(
         self._selected = ""
         self._threads: list[TaskThread] = []
         self._inspection_pending: dict[str, str] = {}
-        self._inspection_active: dict[str, str] = {}
+        self._inspection_active: dict[str, DocumentInspection] = {}
         self._busy = False
         self._translation_active = False
         self._scan_active = False
@@ -623,6 +623,10 @@ class Backend(
     @Property(int, notify=changed)
     def documentCount(self):
         return len(self._documents)
+
+    @Property(int, notify=changed)
+    def loadingDocumentCount(self):
+        return sum(document["status"] == "loading" for document in self._documents)
 
     @Property(bool, notify=changed)
     def hasCompletedDocuments(self):

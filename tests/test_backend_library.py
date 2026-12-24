@@ -96,16 +96,21 @@ def factory(qapp, monkeypatch, tmp_path):
 def inspection_batch(factory, qapp, monkeypatch, tmp_path):
     release = threading.Event()
     lock = threading.Lock()
-    state = {"active": 0, "peak": 0, "calls": []}
+    state = {"active": 0, "peak": 0, "calls": [], "cancelled": []}
 
-    def inspect(path):
+    def inspect(path, *, check_cancel):
         with lock:
             state["calls"].append(path)
             state["active"] += 1
             state["peak"] = max(state["peak"], state["active"])
         try:
             assert release.wait(10), "Inspection must be released by its test"
+            check_cancel()
             return SimpleNamespace(segments=[Segment("test", "Paragraph", "Text")])
+        except Cancelled:
+            with lock:
+                state["cancelled"].append(path)
+            raise
         finally:
             with lock:
                 state["active"] -= 1
@@ -157,7 +162,23 @@ def test_closing_drops_waiting_inspections_and_drains_only_two_active_parsers(
     release.set()
     pump(qapp, lambda: not backend._threads)
     assert set(state["calls"]) == set(paths[:2]) and state["peak"] == 2
+    assert set(state["cancelled"]) == set(paths[:2])
+    assert all(row["status"] == "loading" for row in backend._library.load_queue())
+    assert not backend.historyEntries
     assert not backend._inspection_active and closed == [True]
+
+
+def test_removing_an_active_inspection_only_cancels_that_file(inspection_batch, qapp):
+    backend, paths, state, release = inspection_batch
+    backend._settings = backend._settings.with_overrides(parallel_documents=2)
+    backend.addFiles([str(path) for path in paths[:3]])
+    pump(qapp, lambda: state["active"] == 2)
+    backend.removeDocument(backend.documents[0]["id"])
+    release.set()
+    pump(qapp, lambda: not backend._threads)
+    assert state["cancelled"] == [paths[0]]
+    assert [row["path"] for row in backend.documents] == [str(path) for path in paths[1:3]]
+    assert backend.pendingDocumentCount == 2 and not backend.historyEntries
 
 
 def test_progress_changes_only_its_document_row_without_resetting_delegates(
@@ -216,15 +237,47 @@ def test_restoration_does_not_inspect_newly_added_files_twice(
 ):
     calls = []
 
-    def inspect(path):
+    def inspect(path, *, check_cancel):
         calls.append(path)
-        return OfficeDocument(path)
+        return OfficeDocument(path, check_cancel=check_cancel)
 
     monkeypatch.setattr("forma.presentation.documents_workflow.open_document", inspect)
     backend = factory()
     backend.addFiles([str(docx_file)])
     pump(qapp, lambda: not backend._threads)
     assert calls == [docx_file]
+
+
+def test_restored_queue_requires_a_fresh_start_after_all_inspections(
+    factory, qapp, monkeypatch, docx_file, tmp_path,
+):
+    second = tmp_path / "second.docx"
+    shutil.copyfile(docx_file, second)
+    original = factory()
+    original.addFiles([str(docx_file), str(second)])
+    pump(qapp, lambda: not original._threads)
+    release = threading.Event()
+
+    def inspect(path, *, check_cancel):
+        if path == second:
+            assert release.wait(10)
+        return OfficeDocument(path, check_cancel=check_cancel)
+
+    monkeypatch.setattr("forma.presentation.documents_workflow.open_document", inspect)
+    restored = factory()
+    try:
+        pump(qapp, lambda: restored.pendingDocumentCount == 1)
+        assert restored.loadingDocumentCount == 1
+        restored.start("uk", "en", "General", False, False)
+        assert not restored.busy
+    finally:
+        release.set()
+        pump(qapp, lambda: not restored._threads)
+    assert not FakeEngine.calls and restored.pendingDocumentCount == 2
+    restored.setOutputFolder(str(tmp_path / "output"))
+    restored.start("uk", "en", "General", False, False)
+    pump(qapp, lambda: not restored.busy)
+    assert FakeEngine.calls == [docx_file, second]
 
 
 def test_interrupted_attempt_becomes_history_once_and_needs_manual_restart(

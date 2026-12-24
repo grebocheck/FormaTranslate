@@ -1,5 +1,6 @@
 """The shared document workspace retains identity across modes and history."""
 
+import threading
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from support import pump
 from ui_support import click, item
 
 from forma.localization.catalog import CatalogTranslator
+from forma.presentation import documents_workflow
 from forma.presentation.backend import Backend
 from forma.settings.config import Settings
 
@@ -79,6 +81,61 @@ def test_shared_sidebar_keeps_exact_selection_for_ready_and_reviewed_documents(
     assert {row["id"] for row in backend.documents} == {ready_id}
     assert {row["id"] for row in backend._library.load_queue()} == {ready_id}
     assert not warnings, "\n".join(warnings)
+
+
+def test_initial_inspections_block_start_but_files_added_during_a_run_keep_pause_available(
+    qapp, workspace_window, monkeypatch, tmp_path,
+):
+    backend, _result, _segment, window, warnings = workspace_window
+    backend._settings = Settings(base_url="http://localhost/v1", model="offline")
+    first, slow, extra = [tmp_path / f"{name}.txt" for name in ("first", "slow", "extra")]
+    for path in (first, slow, extra):
+        path.write_text("Sample text", encoding="utf-8")
+    release_read, release_run = threading.Event(), threading.Event()
+    open_document = documents_workflow.open_document
+
+    def inspect(path, *, check_cancel):
+        if path != first:
+            assert release_read.wait(10)
+        return open_document(path, check_cancel=check_cancel)
+
+    def run(*_args, **_kwargs):
+        assert release_run.wait(10)
+
+    monkeypatch.setattr(documents_workflow, "open_document", inspect)
+    monkeypatch.setattr(documents_workflow, "run_documents", run)
+    try:
+        click(window, "translationModeTab")
+        backend.addFiles([first.as_uri(), slow.as_uri()])
+        pump(qapp, lambda: backend.pendingDocumentCount == 1)
+        button = item(window, "translateButton")
+        assert not button.isEnabled()
+        # The open historical result is not part of this batch.
+        assert button.property("text") == "Завантажуємо… 1/2"
+        backend.setUiLanguage("en")
+        assert button.property("text") == "Loading… 1/2"
+        backend.setUiLanguage("uk")
+
+        click(window, "workspaceDocumentRow_" + backend.documents[1]["id"])
+        click(window, "workspaceFileActionsButton")
+        click(window, "removeDocumentButton")
+        assert button.isEnabled() and button.property("text") == "Перекласти (1)"
+        click(window, "translateButton")
+        assert backend.translating
+        backend.addFiles([extra.as_uri()])
+        assert backend.loadingDocumentCount == 1
+        click(window, "translateButton")
+        assert backend.paused
+        release_read.set()
+        pump(qapp, lambda: backend.loadingDocumentCount == 0)
+        assert [row["path"] for row in backend._queue.snapshot()] == [str(first), str(extra)]
+        click(window, "translateButton")
+        assert not backend.paused
+        assert not warnings, "\n".join(warnings)
+    finally:
+        release_read.set()
+        release_run.set()
+        pump(qapp, lambda: not backend._threads)
 
 
 def test_opened_history_documents_remain_available_and_keep_independent_review_views(

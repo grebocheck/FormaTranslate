@@ -8,13 +8,16 @@ from __future__ import annotations
 
 import time
 import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
+from threading import Event
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 
 from forma.core.formats import SUPPORTED_SUFFIXES, format_capabilities
 from forma.core.models import (
+    Cancelled,
     FormaError,
     Options,
 )
@@ -29,6 +32,16 @@ from forma.settings.config import update_preferences
 from forma.translation.engine import TranslationEngine
 from forma.translation.handoff import AbbyyContinuation
 from forma.translation.jobs import DocumentQueue, RunContext, run_documents
+
+
+@dataclass
+class DocumentInspection:
+    path: str
+    cancelled: Event = field(default_factory=Event)
+
+    def check_cancel(self):
+        if self.cancelled.is_set():
+            raise Cancelled()
 
 
 class DocumentWorkflow:
@@ -224,7 +237,10 @@ class DocumentWorkflow:
         if self._closing or document.get("status") != "loading":
             return
         did, path = document["id"], document["path"]
-        if self._inspection_active.get(did) != path:
+        active = self._inspection_active.get(did)
+        if not active or active.path != path or active.cancelled.is_set():
+            if active:
+                active.cancelled.set()
             self._inspection_pending[did] = path
         self._drain_inspections()
 
@@ -246,16 +262,17 @@ class DocumentWorkflow:
             document = next((item for item in self._documents if item["id"] == did), None)
             if not document or document["path"] != path or document["status"] != "loading":
                 continue
-            self._inspection_active[did] = path
             self._start_inspection(did, path)
 
     def _start_inspection(self, did, source_path):
         path = Path(source_path)
+        inspection = DocumentInspection(source_path)
+        self._inspection_active[did] = inspection
 
         def inspect(emit):
             try:
                 if path.suffix.lower() == ".pdf":
-                    info = inspect_pdf(path)
+                    info = inspect_pdf(path, check_cancel=inspection.check_cancel)
                     emit(
                         "inspected",
                         {
@@ -264,7 +281,7 @@ class DocumentWorkflow:
                         },
                     )
                 else:
-                    source = open_document(path)
+                    source = open_document(path, check_cancel=inspection.check_cancel)
                     emit(
                         "inspected",
                         {
@@ -282,6 +299,8 @@ class DocumentWorkflow:
                         },
                     )
             except Exception as exc:
+                if inspection.cancelled.is_set():
+                    return
                 emit(
                     "file_error",
                     {
@@ -295,8 +314,8 @@ class DocumentWorkflow:
         def receive(kind, payload):
             document = next((item for item in self._documents if item["id"] == did), None)
             if (
-                self._closing or not document or document["path"] != source_path
-                or document["status"] != "loading"
+                inspection.cancelled.is_set() or self._closing or not document
+                or document["path"] != source_path or document["status"] != "loading"
             ):
                 return
             self._handle_event(kind, payload)
@@ -325,6 +344,8 @@ class DocumentWorkflow:
         if document["status"] == "queued" and self._queue and not self._queue.remove(document_id):
             return  # The scheduler has already claimed this file.
         self._inspection_pending.pop(document_id, None)
+        if inspection := self._inspection_active.get(document_id):
+            inspection.cancelled.set()
         self._documents.remove(document)
         if self._selected == document_id or self._review_document_id == document_id:
             self._select_workspace_neighbor()
@@ -370,6 +391,11 @@ class DocumentWorkflow:
 
     def start(self, source_language, target_language, domain, review, auto_glossary):
         if self.busy or self._review_editing or self._review_saving:
+            return
+        # An unfinished inspection would join the run after the user confirmed
+        # a smaller batch. Only files added during a run should join it later.
+        if self.loadingDocumentCount:
+            self._notice("Додайте документи або дочекайтеся завершення їх читання.")
             return
         if self._memory_project and (
             source_language != self._memory_project.source_language
@@ -535,6 +561,8 @@ class DocumentWorkflow:
             return False
         self._persist_queue()
         self._inspection_pending.clear()
+        for inspection in self._inspection_active.values():
+            inspection.cancelled.set()
         self._preview.close()
         if not self._threads:
             return True
