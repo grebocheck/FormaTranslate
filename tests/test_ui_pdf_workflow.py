@@ -42,6 +42,30 @@ def close_window(qapp, backend, engine, window):
     qapp.processEvents()
 
 
+def test_review_model_follows_direct_ocr_and_mixed_queues(qapp, monkeypatch, pdf_file, docx_file):
+    from support import pump
+
+    backend, engine, window, warnings = load_pdf_window(qapp, monkeypatch, pdf_file)
+    try:
+        editor = window.findChild(QQuickItem, "documentReviewModel")
+        requests = window.findChild(QQuickItem, "documentReviewRequests")
+        pdf_id = backend.documents[0]["id"]
+        backend.setDocumentPdfMode(pdf_id, "direct")
+        assert editor.property("text") == "Прямий PDF без редактури"
+        assert not requests.isVisible()
+        backend.setDocumentPdfMode(pdf_id, "ocr")
+        assert editor.property("text") == "Редактура · ui-test"
+        assert requests.isVisible() and requests.property("text") == "Додаткові API-запити"
+        backend.setDocumentPdfMode(pdf_id, "direct")
+        backend.addFiles([str(docx_file)])
+        pump(qapp, lambda: not backend._threads)
+        assert editor.property("text") == "Редактура · ui-test"
+        assert requests.isVisible() and requests.property("text") == "Крім прямого PDF"
+        assert not warnings, "\n".join(warnings)
+    finally:
+        close_window(qapp, backend, engine, window)
+
+
 def test_pdf_preparation_is_secondary_and_does_not_offer_pause(qapp, monkeypatch, pdf_file):
     backend, engine, window, warnings = load_pdf_window(qapp, monkeypatch, pdf_file)
     try:

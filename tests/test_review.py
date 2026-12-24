@@ -406,6 +406,19 @@ def test_parsing_already_loaded_report_never_opens_paths_or_uses_network(monkeyp
     assert data == before
 
 
+def test_completed_requests_have_distinct_legacy_and_cached_states():
+    data = report_data()
+    path = Path("review.forma.json")
+    assert parse_report_data(data, path)[0].completed_requests is None
+    for counts in ({}, {"draft": 2, "review": 1}):
+        data["completed_requests"] = counts
+        assert parse_report_data(data, path)[0].completed_requests == counts
+    for invalid in ([], None, {"custom": 1}, {"draft": -1}, {"review": True}, {"review": "3"}):
+        data["completed_requests"] = invalid
+        with pytest.raises(FormaError):
+            parse_report_data(data, path)
+
+
 def test_pure_report_parser_rejects_duplicate_ids():
     data = report_data()
     data["segments"].append(copy.deepcopy(data["segments"][0]))

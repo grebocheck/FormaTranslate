@@ -80,6 +80,8 @@ class MemoryWorkflow:
             if self._memory_project is None:
                 self._standalone_glossary = dict(self._glossary)
                 self._standalone_glossary_name = self._glossary_name
+            if not self._memory_project or self._memory_project.id != project_id:
+                self._uniform_repeats = False
             self._memory_project = project
             self._memory_conflict = {}
             self._memory_conflict_request = None
@@ -145,6 +147,7 @@ class MemoryWorkflow:
             self._memory_projects = [project for project in self._memory_projects if project.id != project_id]
             if selected:
                 self._memory_project = None
+                self._uniform_repeats = False
                 self._settings = self._settings.with_overrides(memory_project_id="")
                 self._glossary = dict(self._standalone_glossary)
                 self._glossary_name = self._standalone_glossary_name

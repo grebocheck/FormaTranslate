@@ -13,6 +13,15 @@ def config():
     return Settings(model="gpt-6.1-terra", api_key="test-only")
 
 
+@pytest.mark.parametrize("model", ["gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-sol-2026-12-24"])
+def test_sol_prices_cache_reads_writes_and_long_context_per_request(model):
+    # 100k reads, 100k 30m writes, 40k 12h writes, 32k ordinary input, 1k output.
+    writes = (140_000, 100_000, 40_000)
+    assert estimate(config(), model, (272_000, 100_000, 1000), "standard", None, 0, writes)[0] == 534_000_000
+    # One extra ordinary token switches the whole request to long-context rates.
+    assert estimate(config(), model, (272_001, 100_000, 1000), "default", None, 0, writes)[0] == 1_063_004_000
+
+
 def data(total=1502, cached=0, written=1499, output=14, mode="chat", **details):
     return {
         "usage": {

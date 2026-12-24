@@ -14,7 +14,7 @@ from collections import Counter
 from forma.settings.defaults import official_openai_profile
 
 _CACHE_MODELS = re.compile(
-    r"(?:gpt-6-(?:astra|sol|luna)|gpt-6\.1-(?:sol|terra)|gpt-5\.6-(?:sol|terra|luna))"
+    r"(?:gpt-6-(?:astra|sol|luna)|gpt-6\.2-sol|gpt-6\.1-(?:sol|terra)|gpt-5\.6-(?:sol|terra|luna))"
     r"(?:-\d{4}-\d{2}-\d{2})?"
 )
 _COMMON_FIELDS = frozenset({

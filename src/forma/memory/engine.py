@@ -10,7 +10,7 @@ from contextvars import copy_context
 from dataclasses import replace
 from pathlib import Path
 
-from forma.accounting.context import operation_ids
+from forma.accounting.context import completed_requests, operation_ids
 from forma.core.models import FormaError, Segment, TranslationFailure, TranslationResult
 from forma.documents.adapters import open_document
 from forma.memory.checkpoint import BatchJournal
@@ -20,6 +20,7 @@ from forma.memory.context import (
     scoped_segment_context,
     segment_context,
     segment_role,
+    uniform_document,
 )
 from forma.memory.legacy import profile_one_projection
 from forma.memory.session import MemoryRun
@@ -31,6 +32,7 @@ from forma.translation.budget import validate_segment_sizes
 from forma.translation.editorial import EditorialCache, needs_editorial
 from forma.translation.engine import (
     PROTOCOL_VERSION,
+    StageProgress,
     batched,
     blocking_issues,
     file_digest,
@@ -121,11 +123,16 @@ def translate_with_memory(engine, source, folder, options, progress, *, prepared
                         }
 
     groups, keys, contexts, roles, retrieval_contexts, legacy_contexts = {}, {}, {}, {}, {}, {}
+    uniform = options.uniform_repeats and uniform_document(document)
     for segment in document.segments:
-        context, role = scoped_segment_context(document, segment), segment_role(document, segment)
+        context = scoped_segment_context(document, segment, uniform=uniform)
+        role = segment_role(document, segment)
         key = exact_fingerprint(run.policy, segment.source, context, role)
         groups.setdefault(key, []).append(segment)
         keys[segment.id], contexts[key], roles[key] = key, context, role
+        if uniform:
+            retrieval_contexts[key] = None
+            continue
         legacy_contexts[key] = segment_context(document, segment)
         if key not in retrieval_contexts:
             retrieval_contexts[key] = adaptation_context(document, segment) if options.review and eligible_source(segment.source) else None
@@ -134,11 +141,13 @@ def translate_with_memory(engine, source, folder, options, progress, *, prepared
     fragment_cache = FragmentCache(state, checkpoint, lock, plans=fragment_plans)
     editorial_cache = EditorialCache(fragment_cache, options, settings)
     request_segments = {
-        segment.id: replace(segment, context=request_context(contexts[keys[segment.id]]))
+        segment.id: replace(segment, context="" if uniform else request_context(contexts[keys[segment.id]]))
         for segment in document.segments
     }
     owned, borrowed = {}, {}
     claimed = set()
+    unsubmitted = set()
+    validation_failed = False
     adaptations = {}
     final_seeds = {}
     legacy_edits = set()
@@ -194,6 +203,7 @@ def translate_with_memory(engine, source, folder, options, progress, *, prepared
             # write or shared future. Interrupted imports replay on restart.
             journal.append("translations" if reviewed else "drafts", accepted)
             (translations if reviewed else drafts).update(accepted)
+            stages.record(accepted)
             for sid, candidate in values.items():
                 key = keys[sid]
                 members = groups[key]
@@ -225,7 +235,7 @@ def translate_with_memory(engine, source, folder, options, progress, *, prepared
 
     def report_stage(message):
         with lock:
-            progress(5 + int(88 * len(translations) / len(document.segments)), message)
+            progress(stages.percent(), message)
 
     try:
         progress(3, "Шукаємо точні переклади в пам’яті проєкту")
@@ -233,7 +243,7 @@ def translate_with_memory(engine, source, folder, options, progress, *, prepared
         legacy_records = {
             key: (members[0].source, legacy_contexts[key], roles[key])
             for key, members in groups.items()
-            if options.review and key not in available
+            if not uniform and options.review and key not in available
             and not any(member.id in translations or member.id in drafts for member in members)
         }
         previous_records = {}
@@ -331,7 +341,7 @@ def translate_with_memory(engine, source, folder, options, progress, *, prepared
                     drafts[member.id] = hit.target
                     kinds[member.id] = "draft_memory"
                     draft_hits.add(member.id)
-            if options.review and representative.id not in drafts:
+            if not uniform and options.review and representative.id not in drafts:
                 previous = legacy.get(key) or run.similar(
                     representative.source, roles[key], contexts[key], adaptation_context=retrieval_contexts[key],
                 )
@@ -344,11 +354,18 @@ def translate_with_memory(engine, source, folder, options, progress, *, prepared
                         legacy_edits.add(representative.id)
             owned[key] = representative
         pending = [request_segments[segment.id] for segment in owned.values()]
+        if uniform:
+            unsubmitted = {
+                key for key, segment in owned.items()
+                if key not in available and segment.id not in final_seeds
+                and not any(m.id in drafts or m.id in translations for m in groups[key])
+            }
+        stages = StageProgress(len(document.segments), translations, drafts, review=options.review)
         journal = BatchJournal(checkpoint, snapshot() if pending else None)
         if pending:
             provider = provider or Provider(settings, control)
         common = {
-            "memory_context_version": 2,
+            **({"uniform_repeats": True} if uniform else {"memory_context_version": 2}),
             "source_language": options.source_language,
             "target_language": options.target_language,
             "domain": options.domain,
@@ -402,6 +419,8 @@ def translate_with_memory(engine, source, folder, options, progress, *, prepared
                         drafts=batch_drafts, memory_references=adaptation_references, progress=report_stage,
                         fragment_cache=fragment_cache, final_seeds=final_seeds,
                     )
+                with lock:
+                    report_stage(f"Перевірено · {len(translations)} / {len(document.segments)} фрагментів")
             except BaseException:
                 stopped.set()
                 raise
@@ -410,7 +429,9 @@ def translate_with_memory(engine, source, folder, options, progress, *, prepared
         # for not-yet-started document workers or waiting inside the batch pool
         # could otherwise create cycles with a one-request budget.
         workers = max(1, min(settings.max_parallel_requests, control.max_parallel_requests) // settings.parallel_documents)
-        batches = iter(batched(pending))
+        # Scoped items carry bulky per-segment context. Uniform Office jobs
+        # have no neighbours, but retain both the character and byte guards.
+        batches = iter(batched(pending, max_items=64) if uniform else batched(pending))
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="forma-memory-batch") as pool:
             active = set()
 
@@ -420,6 +441,7 @@ def translate_with_memory(engine, source, folder, options, progress, *, prepared
                     batch = next(batches, None)
                     if batch is None:
                         break
+                    unsubmitted.difference_update(keys[segment.id] for segment in batch)
                     active.add(pool.submit(copy_context().run, process_batch, batch))
 
             try:
@@ -435,14 +457,49 @@ def translate_with_memory(engine, source, folder, options, progress, *, prepared
                 for future in active:
                     future.cancel()
                 raise
-        for key, future in borrowed.items():
-            report_stage("Очікуємо спільний переклад фрагмента")
-            while not future.done():
+        def collect_shared(promises):
+            untouched = []
+            last_update = 0.0
+            for key, future in promises.items():
+                # Thousands of resolved repeats should not flood the Qt queue.
+                if not future.done() and time.monotonic() - last_update >= 0.25:
+                    report_stage("Очікуємо спільний переклад фрагмента")
+                    last_update = time.monotonic()
+                while not future.done():
+                    control.check()
+                    control.cancelled.wait(0.1)
                 control.check()
-                control.cancelled.wait(0.1)
-            control.check()
-            with lock:
-                remember(future.result(), groups[key], "repeat")
+                hit = future.result()
+                if hit is None:
+                    untouched.append(key)
+                    continue
+                remember(hit, groups[key], "repeat")
+                stages.record(member.id for member in groups[key])
+            return untouched
+
+        # A validation error in a different file can stop that file before
+        # reaching a shared batch. Drain the original promises first so two
+        # waiters never have to wait for one another while holding work.
+        untouched = collect_shared(borrowed)
+        if untouched:
+            transferred, shared = [], {}
+            for key in untouched:
+                if key in available or any(m.id in drafts or m.id in translations for m in groups[key]):
+                    raise FormaError("Спільний переклад фрагмента не завершено. Повторіть переклад документа.")
+                owner, future = run.claim(key, transfer=True)
+                if owner:
+                    claimed.add(key)
+                    transferred.append(request_segments[groups[key][0].id])
+                else:
+                    shared[key] = future
+            if transferred:
+                if not pending:
+                    journal = BatchJournal(checkpoint, snapshot())
+                provider = provider or Provider(settings, control)
+                for batch in batched(transferred, max_items=64):
+                    process_batch(batch)
+            if collect_shared(shared):
+                raise FormaError("Спільний переклад фрагмента не завершено. Повторіть переклад документа.")
         control.check()
         if len(translations) != len(document.segments):
             raise FormaError("Експорт зупинено: переклад містить не всі фрагменти.")
@@ -480,12 +537,14 @@ def translate_with_memory(engine, source, folder, options, progress, *, prepared
                 output_sha256=file_digest(stage),
                 extraction_profile=document.extraction_profile,
                 engine=document.engine,
+                completed_requests=completed_requests(provider),
                 **operation_ids(),
             )
             engine._publish_office(result, options, stage, prepared)
         progress(100, "Переклад готовий")
         return result
     except TranslationFailure as failure:
+        validation_failed = True
         attach_recovery(
             failure, source, options, settings, checkpoint, source_hash, document.extraction_profile,
             memory_policy=run.policy, memory_generation=run.generation,
@@ -494,6 +553,6 @@ def translate_with_memory(engine, source, folder, options, progress, *, prepared
     finally:
         error = FormaError("Спільний переклад фрагмента не завершено. Повторіть переклад документа.")
         for key in claimed:
-            run.fail(key, error)
+            run.fail(key, error, unsubmitted=validation_failed and key in unsubmitted)
         if engine.provider is None and provider is not None:
             provider.close()

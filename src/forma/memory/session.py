@@ -139,10 +139,16 @@ class MemoryRun:
                 self._candidate_index = MemoryCandidateIndex(candidates.values())
             return self._candidate_index.find(source_markup, role, context=context, adaptation_context=adaptation_context)
 
-    def claim(self, key: str) -> tuple[bool, Future]:
+    def claim(self, key: str, *, transfer=False) -> tuple[bool, Future]:
         with self._lock:
-            if key in self._work:
-                return False, self._work[key]
+            current = self._work.get(key)
+            if current is not None:
+                if not current.done() or current.result() is not None:
+                    return False, current
+            elif transfer:
+                # Another waiter already took this slot and failed. A stale
+                # waiter must never retry an attempted request automatically.
+                raise FormaError("Спільний переклад фрагмента не завершено. Повторіть переклад документа.")
             future = Future()
             self._work[key] = future
             return True, future
@@ -168,10 +174,15 @@ class MemoryRun:
             if not future.done():
                 future.set_result(value)
 
-    def fail(self, key: str, error: BaseException) -> None:
+    def fail(self, key: str, error: BaseException, *, unsubmitted=False) -> None:
         with self._lock:
             future = self._work.get(key)
             if future is not None and not future.done():
+                if unsubmitted:
+                    # None explicitly releases untouched work. Unlike a failed
+                    # request this can be claimed once by an existing waiter.
+                    future.set_result(None)
+                    return
                 future.set_exception(error)
                 # Current waiters retain their future; a later file may retry.
                 del self._work[key]

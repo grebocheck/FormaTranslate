@@ -10,7 +10,7 @@ from PySide6.QtTest import QTest
 from support import pump
 from ui_support import click, item
 
-from forma.localization.catalog import CatalogTranslator
+from forma.localization.catalog import LANGUAGE_METADATA, CatalogTranslator
 from forma.presentation import documents_workflow
 from forma.presentation.backend import Backend
 from forma.settings.config import Settings
@@ -44,6 +44,108 @@ def workspace_window(qapp, reviewed, monkeypatch):
     engine.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     qapp.removeTranslator(translator)
+
+
+def test_uniform_repeats_are_opt_in_for_one_project_and_captured_at_start(
+    qapp, workspace_window, monkeypatch, xlsx_file,
+):
+    backend, _result, _segment, window, warnings = workspace_window
+    backend._settings = Settings(base_url="http://localhost/v1", model="draft", review_model="editor")
+    click(window, "translationModeTab")
+    click(window, "translationOptionsButton")
+    repeats = item(window, "uniformRepeatsEnabled")
+    glossary = item(window, "autoGlossaryEnabled")
+    assert glossary.isVisible() and not repeats.isVisible()
+    backend.setUniformRepeats(True)
+    assert not backend.uniformRepeats
+    assert backend.createMemoryProject("First", "uk", "en")
+    first = backend.memoryProject["id"]
+    QTest.qWait(30)
+    assert not glossary.isVisible() and repeats.isVisible() and not repeats.property("checked")
+    click(window, "uniformRepeatsEnabled")
+    assert backend.selectMemoryProject(first)
+    backend.setUiTheme("dark")
+    backend.setUiLanguage("en")
+    assert repeats.property("checked") and backend.uniformRepeats
+    assert backend.createMemoryProject("Second", "uk", "en")
+    assert not repeats.property("checked") and not backend.uniformRepeats
+    assert backend.selectMemoryProject(first)
+    assert not repeats.property("checked")
+    click(window, "uniformRepeatsEnabled")
+    click(window, "closeTranslationOptionsButton")
+    backend.addFiles([str(xlsx_file)])
+    pump(qapp, lambda: not backend._threads)
+    captured, release = [], threading.Event()
+
+    def run(queue, folder, options, *_args, **_kw):
+        captured.append(options)
+        assert release.wait(10)
+
+    monkeypatch.setattr(documents_workflow, "run_documents", run)
+    try:
+        click(window, "translateButton")
+        pump(qapp, lambda: bool(captured))
+        assert captured[0].memory_project_id == first and captured[0].uniform_repeats
+        assert captured[0].review
+        backend.setUniformRepeats(False)
+        assert backend.uniformRepeats
+        backend._settings = backend._settings.with_overrides(model="next-draft", review_model="next-editor")
+        backend.changed.emit()
+        assert item(window, "documentTranslationModel").property("text") == "Translation · draft"
+        assert item(window, "documentReviewModel").property("text") == "Review · editor"
+        assert not warnings, "\n".join(warnings)
+    finally:
+        release.set()
+        pump(qapp, lambda: not backend._threads)
+
+
+def test_document_models_distinguish_history_and_next_run_in_all_languages(
+    qapp, workspace_window, xlsx_file,
+):
+    backend, _result, _segment, window, warnings = workspace_window
+    backend._settings = Settings(base_url="http://localhost/v1", model="draft", review_model="editor")
+    click(window, "translationModeTab")
+    draft = item(window, "documentTranslationModel")
+    editor = item(window, "documentReviewModel")
+    requests = item(window, "documentReviewRequests")
+    recorded = item(window, "documentRecordedModels")
+    assert recorded.isVisible() and not requests.isVisible()
+    assert draft.property("text") == "Переклад · fixture-model"
+    assert editor.property("text") == "Редактура · —"  # No review metadata in this legacy record.
+    backend._workspace_document()["reviewModel"] = "old-editor"
+    backend.changed.emit()
+    assert editor.property("text") == "Редактура · old-editor"
+
+    backend.addFiles([str(xlsx_file)])
+    pump(qapp, lambda: not backend._threads)
+    # A finished selection should not hide the pending queue's settings.
+    backend.selectWorkspaceDocument("history:attempt")
+    for language in LANGUAGE_METADATA:
+        backend.setUiLanguage(language)
+        QTest.qWait(25)
+        assert not recorded.isVisible()
+        assert draft.property("text").endswith(" · draft")
+        assert editor.property("text").endswith(" · editor")
+        for label in (draft, editor, requests):
+            assert label.isVisible() and not label.property("truncated")
+            assert label.x() >= 0 and label.x() + label.width() <= label.parentItem().width() + 1
+    backend.setUiLanguage("uk")
+    click(window, "translationOptionsButton")
+    click(window, "reviewEnabled")
+    assert editor.property("text") == "Редактура · Вимкнено"
+    assert not requests.isVisible()
+    backend._settings = backend._settings.with_overrides(review_model="")
+    backend.changed.emit()
+    click(window, "reviewEnabled")
+    click(window, "closeTranslationOptionsButton")
+    assert editor.property("text") == "Редактура · draft"
+    assert requests.isVisible()
+    backend._settings = backend._settings.with_overrides(model="model-" + "x" * 120)
+    backend.changed.emit()
+    QTest.qWait(25)
+    assert draft.property("truncated") and editor.property("truncated")
+    assert requests.isVisible() and not requests.property("truncated")
+    assert not warnings, "\n".join(warnings)
 
 
 def test_shared_sidebar_keeps_exact_selection_for_ready_and_reviewed_documents(

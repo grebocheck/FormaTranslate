@@ -186,6 +186,7 @@ def policy_fingerprint(options, glossary: dict) -> str:
     decimal_point = source.split("-")[0] in {"uk", "ru", "de", "fr", "pl", "it", "es", "pt"} and target.split("-")[0] == "en"
     return _fingerprint({
         "memory_protocol": TM_PROTOCOL,
+        **({"uniform_repeats": 1} if options.uniform_repeats else {}),
         "source_language": source,
         "target_language": target,
         "domain": _text(options.domain, _MAX_CONTEXT),

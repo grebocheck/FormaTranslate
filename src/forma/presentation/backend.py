@@ -62,6 +62,7 @@ class Backend(
     uiThemeChanged = Signal()
     reviewEditChanged = Signal()
     previewChanged = Signal()
+    segmentsChanged = Signal()
     recoveryStarted = Signal()
     memoryProjectDeleted = Signal(str)
     closedReady = Signal()
@@ -82,12 +83,16 @@ class Backend(
         self._file_status = FileAvailability(self)
         self._file_status.changed.connect(self.changed.emit)
         self._segments_cache = None
+        self._segments_snapshot = None
         self._history_cache = None
         self._documents = []
         self._document_model = DocumentListModel(self)
         self._workspace_document_model = DocumentListModel(self)
         self._review_entry_model = DocumentListModel(self)
         self._skip_document_sync = False
+        self._progress_rows = set()
+        self._progress_timer = QTimer(self, singleShot=True, interval=100)
+        self._progress_timer.timeout.connect(self._flush_progress)
         self._selected = ""
         self._threads: list[TaskThread] = []
         self._inspection_pending: dict[str, str] = {}
@@ -130,6 +135,7 @@ class Backend(
         self._memory = None
         self._memory_projects = []
         self._memory_project = None
+        self._uniform_repeats = False
         self._memory_working = False
         self._memory_message = ""
         self._memory_message_error = False
@@ -275,8 +281,17 @@ class Backend(
         if self._skip_document_sync:
             self._skip_document_sync = False
             return
+        # A full refresh includes any pending progress, including terminal results.
+        self._progress_timer.stop()
+        self._progress_rows.clear()
         self._document_model.sync(DocumentWorkflow.documents(self))
         self._workspace_document_model.sync(SessionWorkflow.workspaceDocuments(self))
+        # Even a cached Python list is copied into a QVariantList by QML.
+        # Progress and results for unrelated files must not replace the preview.
+        source = self._segment_source()
+        if not self._same_segment_source(self._segments_snapshot, source):
+            self._segments_snapshot = source
+            self.segmentsChanged.emit()
         snapshot = self._review_model_snapshot
         if snapshot is None or snapshot[0] is not self._review_entries or snapshot[1] != self._ui_language:
             self._review_model_snapshot = (self._review_entries, self._ui_language)
@@ -628,6 +643,10 @@ class Backend(
     def loadingDocumentCount(self):
         return sum(document["status"] == "loading" for document in self._documents)
 
+    @Property("QVariantMap", notify=changed)
+    def documentModelPlan(self):
+        return DocumentWorkflow.documentModelPlan(self)
+
     @Property(bool, notify=changed)
     def hasCompletedDocuments(self):
         return any(document["status"] == "done" for document in self._documents)
@@ -728,7 +747,7 @@ class Backend(
     def selectedDocument(self):
         return DocumentWorkflow.selectedDocument(self)
 
-    @Property("QVariantList", notify=changed)
+    @Property("QVariantList", notify=segmentsChanged)
     def segments(self):
         return DocumentWorkflow.segments(self)
 
@@ -864,6 +883,18 @@ class Backend(
     @Property("QVariantMap", notify=changed)
     def memoryProject(self):
         return self._memory_project_data(self._memory_project)
+
+    @Property(bool, notify=changed)
+    def uniformRepeats(self):
+        return bool(self._memory_project and self._uniform_repeats)
+
+    @Slot(bool)
+    def setUniformRepeats(self, enabled):
+        if not self._memory_project or self.busy or self._review_editing or self._review_saving:
+            return
+        if self._uniform_repeats != enabled:
+            self._uniform_repeats = enabled
+            self.changed.emit()
 
     @Property(bool, notify=changed)
     def memoryWorking(self):

@@ -105,6 +105,7 @@ class Options:
     instructions: str = ""
     memory_project_id: str = ""
     pdf_mode: str = "auto"
+    uniform_repeats: bool = False
 
     def validate(self) -> None:
         validate_instructions(self.instructions)
@@ -115,8 +116,11 @@ class Options:
             raise FormaError("Вкажіть код мови оригіналу, наприклад en або auto.")
         if not re.fullmatch(pattern, self.target_language):
             raise FormaError("Вкажіть код мови перекладу, наприклад uk або en.")
-        if not isinstance(self.memory_project_id, str) or (
-            self.memory_project_id and not re.fullmatch(r"[0-9a-f]{32}", self.memory_project_id)
+        if (
+            type(self.uniform_repeats) is not bool
+            or self.uniform_repeats and not self.memory_project_id
+            or not isinstance(self.memory_project_id, str)
+            or self.memory_project_id and not re.fullmatch(r"[0-9a-f]{32}", self.memory_project_id)
         ):
             raise FormaError("Виберіть коректний проєкт пам’яті перекладів.")
         if self.memory_project_id and self.source_language == "auto":
@@ -153,6 +157,7 @@ class TranslationResult:
     usage_run_id: str = ""
     usage_document_id: str = ""
     translation_profile: dict = field(default_factory=dict)
+    completed_requests: dict[str, int] | None = None
 
     def serializable(self) -> dict:
         result = {
@@ -188,6 +193,8 @@ class TranslationResult:
             result["usage_document_id"] = self.usage_document_id
         if self.translation_profile:
             result["translation_profile"] = dict(self.translation_profile)
+        if self.completed_requests is not None:
+            result["completed_requests"] = dict(self.completed_requests)
         if self.memory_project_id:
             result.update(
                 memory_project_id=self.memory_project_id,

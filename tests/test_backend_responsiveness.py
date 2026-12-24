@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QUrl
 from PySide6.QtQml import QQmlApplicationEngine
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from support import pump
 
 import forma.presentation.settings_workflow as module
@@ -224,22 +224,32 @@ def test_large_document_presentation_reuses_work_and_updates_for_results_and_lan
         return original(segment, translated)
 
     monkeypatch.setattr(documents_workflow, "segment_plain_text", count)
+    preview_changed = QSignalSpy(backend.segmentsChanged)
+    backend.changed.emit()
+    assert preview_changed.count() == 1
     assert len(backend.segments) == 1600
     result = TranslationResult(
         source, source, segments, {s.id: "<r0>Translation</r0>" for s in segments}, []
     )
     document["result"] = result
+    backend.changed.emit()
+    assert preview_changed.count() == 2
     assert backend.segments[0]["translation"] == "Translation"
     for _ in range(20):
+        backend.changed.emit()
         assert backend.segments[-1]["translation"] == "Translation"
     assert len(calls) == 1600
+    assert preview_changed.count() == 2
     backend.setUiLanguage("en")
+    assert preview_changed.count() == 3
     assert "paragraph" in backend.segments[0]["location"]
     assert len(calls) == 3200
     document["result"] = TranslationResult(source, source, segments, {"0": "<r0>Revised</r0>"}, [])
     assert backend.segments[0]["translation"] == "Revised"
     assert len(calls) == 4800
     backend._documents = []
+    backend.changed.emit()
+    assert preview_changed.count() == 4
     assert backend.segments == []
 
 

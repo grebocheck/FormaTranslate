@@ -30,11 +30,28 @@ _BRACED = r"\{\{[^{}]+\}\}|\{[\w.:-]+\}"
 _FORMAT = r"%\([^)]+\)[a-z]"
 _VARIABLE = r"\$\{[^{}]+\}"
 _FILENAME = r"[\w.\-–]+\.(?:docx|xlsx|pdf|pptx|csv|txt)\b"
+_POSSIBLE_FILENAME = re.compile(r"[\w.()\-– ]{1,249}\.(?:docx|xlsx|pdf|pptx|csv|txt)", re.IGNORECASE)
 PROTECTED = re.compile("|".join((_URL, _EMAIL, _BRACED, _FORMAT, _VARIABLE, _FILENAME)))
 _PROTECTED_SCAN = re.compile("|".join((
     _URL, r"(?<![\w.+-])" + _EMAIL, _BRACED, _VARIABLE, r"(?<![\w.\-–])" + _FILENAME,
 )))
 CODE_CANDIDATES = re.compile(r"\b[A-ZА-ЯІЇЄҐ0-9]+(?:[-_./,][A-ZА-ЯІЇЄҐ0-9]+)*\b")
+# A rate such as "UAH/1000 m³" is not a part number. Require both the
+# known numerator and the measured denominator, never just the slash.
+_RATE = re.compile(
+    rf"\b(UAH|USD|EUR|GBP|PLN|ГРН|грн)(?:/|{_GROUP_SPACE}+(?:per|за){_GROUP_SPACE}+)"
+    rf"\d+(?:[.,]\d+)?"
+    rf"(?={_GROUP_SPACE}+(?:[mм](?:³|\^?3)|[kMG]?Wh|[кМГ]?Вт[·⋅]?год|kg|кг)\b)"
+)
+_POWER_RATING_PAIR = re.compile(
+    rf"(?:MW|GW)/\d+(?:[.,]\d+)?(?={_GROUP_SPACE}+[kMG]?(?:Wh|V)\b)"
+)
+_FRACTION = re.compile(r"(?<=\d)[.,]\d+$")
+_ELECTRICAL_UNIT = re.compile(rf"{_GROUP_SPACE}*(?:[kMG]?[VW]|[кМГ]?В(?:т)?)\b")
+# A misplaced space before a list comma can join the end of a model
+# number to the next decimal rating ("4200 ,0,5s"). Only consider this
+# alternate split when the second number has its own decimal and suffix.
+_RATING_SEPARATOR = re.compile(rf"(?<=\d){_GROUP_SPACE}+,(?=\d+[.,]\d+[^\W\d_])")
 QUANTITY_UNIT_MESSAGE = "У перекладі змінилися одиниці вимірювання або їхній зв’язок із числами."
 
 
@@ -83,6 +100,12 @@ def immutable_spans(text: str) -> list[tuple[int, int, str]]:
     protected_count, protected_index = len(spans), 0
     for match in CODE_CANDIDATES.finditer(text):
         value = match.group()
+        if _RATE.match(text, match.start()):
+            continue
+        if _POWER_RATING_PAIR.match(text, match.start()) and re.search(
+            rf"\d{_GROUP_SPACE}+$", text[max(0, match.start() - 8):match.start()]
+        ):
+            continue
         if not (any(c.isdigit() for c in value) and any(c.isalpha() for c in value)):
             continue
         if not value[0].isalpha() and not re.search(r"\d+[A-ZА-ЯІЇЄҐ]+\d", value):
@@ -90,7 +113,14 @@ def immutable_spans(text: str) -> list[tuple[int, int, str]]:
         while protected_index < protected_count and spans[protected_index][1] <= match.start():
             protected_index += 1
         if protected_index == protected_count or spans[protected_index][0] > match.start():
-            spans.append((match.start(), match.end(), value))
+            # A decimal attached to a code can end before the fractional
+            # digits when there is no space before the unit. Keep the same
+            # identifier boundary after translation inserts that space. The
+            # full decimal is still verified independently by numbers_match.
+            fraction = _FRACTION.search(value)
+            if fraction and _ELECTRICAL_UNIT.match(text, match.end()):
+                value = value[:fraction.start()]
+            spans.append((match.start(), match.start() + len(value), value))
     return sorted(spans)
 
 
@@ -208,6 +238,10 @@ def numeric_values(text: str) -> Counter:
 
 def _comparison_numbers(source: str, translated: str) -> tuple[Counter, Counter]:
     before, after = numeric_values(source), numeric_values(translated)
+    if before != after and _RATING_SEPARATOR.search(source):
+        alternate = numeric_values(_RATING_SEPARATOR.sub(", ", source))
+        if alternate == after:
+            return alternate, after
     ordinals = {
         1: ("first", "one"),
         2: ("second", "two"),
@@ -316,12 +350,19 @@ def introduced_repetition(source: str, translated: str) -> bool:
 
 def quantity_units_conflict(source: str, translated: str) -> bool:
     """Only verified known-unit conflicts in plain text; unknown units are inconclusive."""
-    quantities, unit_labels = [], []
+    quantities, unit_labels, rates = [], [], []
     for text in (source, translated):
         normalized = text.replace("−", "-")
         protected = immutable_spans(normalized)
+        rates.append(Counter(
+            "UAH" if match[1].lower() == "грн" else match[1]
+            for match in _RATE.finditer(normalized)
+            if not any(start <= match.start() < end for start, end, _ in protected)
+        ))
         quantities.append(quantity_bindings(normalized, NUMBERS, protected))
         unit_labels.append(standalone_unit(normalized, NUMBERS, protected))
+    if all(rates) and rates[0] != rates[1]:
+        return True
     return bool(all(unit_labels) and unit_labels[0] != unit_labels[1]) or verified_unit_conflict(
         *quantities, numeric_values(source), numeric_values(translated)
     )
@@ -344,6 +385,17 @@ def check_segment(source: str, translated: str, segment_id: str = "") -> list[Is
         issues.append(
             Issue("protected_values", "Змінилися адреси, коди або змінні.", segment_id, "error")
         )
+    elif (
+        segment_id.startswith("xlsx-") and before.strip() != after.strip()
+        and " " in before.strip() and _POSSIBLE_FILENAME.fullmatch(before.strip())
+    ):
+        # A cell can hold either a complete filename with spaces or an
+        # instruction ending in a filename. Only the author can disambiguate.
+        issues.append(Issue(
+            "possible_filename",
+            "Текст схожий на ім’я файлу з пробілами. Перевірте, чи слід залишити оригінальну назву.",
+            segment_id,
+        ))
     unprotected = before
     for start, end, _ in reversed(immutable_spans(before)):
         unprotected = unprotected[:start] + unprotected[end:]

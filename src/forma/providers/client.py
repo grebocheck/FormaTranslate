@@ -355,6 +355,8 @@ class Provider:
         images: list[str] | None = None,
         retain_completed_on_cancel: bool = False,
     ) -> dict:
+        if model:
+            self.settings.validate_model_effort(model)
         with self._lifetime:
             if self._closing:
                 raise FormaError("З’єднання з API вже закрито.")

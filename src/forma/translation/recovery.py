@@ -63,11 +63,14 @@ def _read(path):
 
 def _options(raw):
     expected = {item.name for item in fields(Options)}
+    if isinstance(raw, dict) and "uniform_repeats" not in raw:
+        raw = {**raw, "uniform_repeats": False}
     if not isinstance(raw, dict) or set(raw) != expected:
         raise ValueError
-    if any(type(raw[key]) is not bool for key in ("review", "auto_glossary")):
+    flags = {"review", "auto_glossary", "uniform_repeats"}
+    if any(type(raw[key]) is not bool for key in flags):
         raise ValueError
-    if any(not isinstance(value, str) for key, value in raw.items() if key not in {"review", "auto_glossary", "glossary"}):
+    if any(not isinstance(value, str) for key, value in raw.items() if key not in flags | {"glossary"}):
         raise ValueError
     glossary = raw["glossary"]
     if not isinstance(glossary, dict) or len(glossary) > MAX_ENTRIES or any(
@@ -82,6 +85,8 @@ def _options(raw):
 def _policy(options):
     values = asdict(options)
     values.pop("pdf_mode", None)
+    if not options.uniform_repeats:
+        values.pop("uniform_repeats", None)
     return _hash(values)
 
 

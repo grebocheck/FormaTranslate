@@ -74,6 +74,7 @@ def test_automatic_glossary_is_contextual_per_worksheet_and_cannot_adopt_old_pol
     # Reproduce the old URL-specific policy exactly. The old cached translation
     # is structurally valid but has the wrong meaning in the financial cell.
     old_options = asdict(options)
+    old_options.pop("uniform_repeats")
     old_options.pop("pdf_mode")
     old_options.pop("memory_project_id")
     old_identity = {"protocol": PROTOCOL_VERSION, "file": file_digest(source), "base": settings.base_url,

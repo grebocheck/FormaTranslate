@@ -12,6 +12,8 @@ Equivalent address spellings use the same effective connection: for example, Ant
 
 ## What is counted
 
+The Documents page shows the selected translation and review models. The HTML report for an editable document shows completed requests by stage for that document in the current run. A request may contain multiple segments. The editor can accept text unchanged, and earlier work or another file in the queue can supply reviewed translations with zero new requests. Older reports may lack these counts. Use the ledger for charges, including unsuccessful attempts.
+
 Office documents, quick text/photo translation, editorial passes, PDF requests through Forma's BabelDOC bridge and connection tests all use the same local ledger. Each actual upstream attempt is recorded once, including retries and responses rejected by local validation. Reusing a local translation cache makes no API request and adds no tokens. Interrupted or failed network requests without usage are shown as unpriced: the provider may have charged for them.
 
 A missing usage field is not treated as zero. Unpriced requests are excluded from the displayed cost subtotal and clearly counted beside it. Rejected HTTP requests such as 401 or 429 without usage count as attempts but add no estimated inference cost. A storage failure does not stop translation; the panel reports unavailable or incomplete statistics. Force-closing the application or persistent storage failures can lose local accounting data.

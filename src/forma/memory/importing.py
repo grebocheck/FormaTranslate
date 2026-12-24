@@ -66,11 +66,13 @@ def _options(metadata: dict, parsed: Options) -> tuple[Options, bool]:
             if not isinstance(saved[field], str):
                 raise FormaError(_INVALID_REPORT)
             setattr(parsed, field, saved[field])
-    for field in ("review", "auto_glossary"):
+    for field in ("review", "auto_glossary", "uniform_repeats"):
         if field in saved:
             if type(saved[field]) is not bool:
                 raise FormaError(_INVALID_REPORT)
             setattr(parsed, field, saved[field])
+    if parsed.uniform_repeats:
+        parsed.memory_project_id = saved.get("memory_project_id", "")
     if "glossary" in saved:
         parsed.glossary = _glossary(saved["glossary"])
     parsed.validate()
@@ -252,7 +254,9 @@ def _entries(verified: _Verified, policy: str, known_policy: bool, overrides=Non
         parse_translation(segment.source, target)
         if blocking_issues(segment, target, verified.options):
             raise FormaError(_INVALID_TRANSLATION)
-        context = scoped_segment_context(verified.original, segment)
+        context = scoped_segment_context(
+            verified.original, segment, uniform=verified.options.uniform_repeats,
+        )
         role = segment_role(verified.original, segment)
         key = exact_fingerprint(policy, segment.source, context, role)
         entries.append({

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import sys
 import threading
 from dataclasses import dataclass, field, replace
@@ -16,7 +17,7 @@ from forma.core.models import FormaError, valid_profile_text, validate_instructi
 from forma.persistence.files import atomic_json
 from forma.providers.presets import PRESET_IDS, preset_settings
 from forma.settings.connection import same_connection
-from forma.settings.defaults import OPENAI_BASE_URL
+from forma.settings.defaults import OPENAI_BASE_URL, official_openai_profile
 
 STRING_PREFERENCES = {
     "base_url",
@@ -282,7 +283,17 @@ class Settings:
             credential_status=status,
         )
 
-    def validate(self, *, require_connection: bool = True) -> None:
+    def validate_model_effort(self, model: str) -> None:
+        if (
+            self.reasoning_effort == "none"
+            and re.fullmatch(r"gpt-6\.2-sol(?:-\d{4}-\d{2}-\d{2})?", model)
+            and official_openai_profile(self.base_url, self.api_mode)
+        ):
+            raise FormaError(
+                "GPT-6.2 Sol не дозволяє вимкнути міркування (none). Виберіть «Низький» (low) або «За замовчуванням»."
+            )
+
+    def validate(self, *, require_connection: bool = True, review: bool = False) -> None:
         from forma.settings.credentials import canonical_endpoint
 
         validate_instructions(self.translation_instructions)
@@ -351,6 +362,10 @@ class Settings:
             "max",
         ):
             raise FormaError("Некоректний рівень міркування моделі.")
+        if require_connection:
+            self.validate_model_effort(self.model)
+            if review:
+                self.validate_model_effort(self.review_model)
         if (
             isinstance(self.max_output_tokens, bool)
             or not isinstance(self.max_output_tokens, int)

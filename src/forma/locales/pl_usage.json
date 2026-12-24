@@ -36,6 +36,7 @@
   "Автотарифи OpenAI: %1, стандартна обробка. Враховано читання та запис кешу за даними API. Податки й регіональні доплати не включені. Точні списання перевіряйте у провайдера.": "Automatyczne stawki OpenAI: %1, przetwarzanie standardowe. Uwzględniają odczyt i zapis pamięci podręcznej zgłoszony przez API. Bez podatków i dopłat regionalnych. Rzeczywiste opłaty sprawdź u dostawcy.",
   "Залишок невідомий: після введення балансу є запити без повної оцінки вартості.": "Pozostałe saldo jest nieznane: niektóre żądania od wpisania salda nie mają pełnej wyceny.",
   "Витрати за етапами": "Koszty według etapów",
+  "Завершені запити цього запуску": "Zakończone żądania w tym przebiegu",
   "Початковий переклад": "Tłumaczenie wstępne",
   "Редакторська перевірка": "Weryfikacja redakcyjna",
   "Цільове доопрацювання": "Ukierunkowana korekta",

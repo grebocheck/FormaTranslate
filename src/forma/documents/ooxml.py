@@ -510,9 +510,7 @@ class OfficeDocument:
                 contexts = self._sheet_contexts(
                     tree, name, shared_values, protection.excluded if protection else ()
                 )
-                for cell in tree.iter(f"{{{S}}}c"):
-                    if cell not in contexts:
-                        continue
+                for cell, context in contexts.items():
                     address = f"{name}!{cell.get('r', '?')}"
                     if cell.get("t") == "inlineStr":
                         inline = cell.find(f"{{{S}}}is")
@@ -521,7 +519,7 @@ class OfficeDocument:
                                 part,
                                 address,
                                 self._spreadsheet_text_nodes(inline),
-                                context=contexts[cell],
+                                context=context,
                                 cell=cell if per_cell else None,
                                 worksheet_part=part if per_cell else None,
                             )
@@ -532,7 +530,7 @@ class OfficeDocument:
                                 shared_part,
                                 address,
                                 self._spreadsheet_text_nodes(shared_items[index]),
-                                context=contexts[cell],
+                                context=context,
                                 cell=cell,
                                 worksheet_part=part,
                                 original_shared_index=index,
@@ -541,7 +539,7 @@ class OfficeDocument:
                         shared_locations.setdefault(index, []).append(address)
                         examples = shared_contexts.setdefault(index, {}).setdefault(part, [])
                         if len(examples) < 3:
-                            examples.append(contexts[cell])
+                            examples.append(context)
         for index, item in enumerate(shared_items):
             locations = shared_locations.get(index)
             if locations:
@@ -653,23 +651,40 @@ class OfficeDocument:
         self, tree: etree._ElementTree, name: str, shared_values: list[str], excluded=()
     ) -> dict:
         rows, columns, displays = {}, {}, {}
-        coordinates = {}
-        for cell in tree.iter(f"{{{S}}}c"):
-            if cell in excluded or (
-                self.extraction_profile in XLSX_PROTECTED_PROFILES and cell.find(f"{{{S}}}f") is not None
-            ):
+        coordinates, contexts = {}, {}
+        protected = self.extraction_profile in XLSX_PROTECTED_PROFILES
+        formula, value_tag = f"{{{S}}}f", f"{{{S}}}v"
+        for index, cell in enumerate(tree.iter(f"{{{S}}}c")):
+            if index % 4096 == 0:
+                self.check_cancel()
+            if cell in excluded:
+                continue
+            kind = cell.get("t")
+            text_cell = kind in {"s", "inlineStr"}
+            if not text_cell and not len(cell):
+                continue
+            # A formula usually comes first. Preserve the same exclusion for
+            # unusual child order, without an XPath lookup per numeric cell.
+            has_formula = (protected or text_cell) and len(cell) and (
+                cell[0].tag == formula or len(cell) > 1 and cell.find(formula) is not None
+            )
+            if protected and has_formula:
+                continue
+            if text_cell and not has_formula:
+                contexts[cell] = ""
+            if kind == "s":
+                value = shared_values[self._shared_index(cell, shared_values)]
+            elif kind == "inlineStr":
+                value = "".join(n.text or "" for n in self._spreadsheet_text_nodes(cell))
+            else:
+                value = cell.findtext(value_tag, "")
+            if not value:
                 continue
             address = cell.get("r", "")
             match = re.fullmatch(r"([A-Z]+)([1-9]\d*)", address)
-            if cell.get("t") == "s":
-                value = shared_values[self._shared_index(cell, shared_values)]
-            elif cell.get("t") == "inlineStr":
-                value = "".join(n.text or "" for n in self._spreadsheet_text_nodes(cell))
-            else:
-                value = cell.findtext(f"{{{S}}}v", "")
-            displays[cell] = f"{address or '?'}={value[:160]}"
-            if not match or not value:
+            if not match:
                 continue
+            displays[cell] = f"{address}={value[:160]}"
             column, row = match.groups()
             col_index = 0
             for letter in column:
@@ -682,13 +697,10 @@ class OfficeDocument:
             for cells in groups.values():
                 cells.sort(key=lambda cell: coordinates[cell][coordinate])
                 for i, cell in enumerate(cells):
-                    positions[cell, coordinate] = i
-        contexts = {}
-        for cell in tree.iter(f"{{{S}}}c"):
-            # Numeric/formula cells provide useful context but are never translation targets.
-            # Avoid materializing a context string for every value in a large numeric workbook.
-            if cell not in displays or cell.get("t") not in {"inlineStr", "s"} or cell.find(f"{{{S}}}f") is not None:
-                continue
+                    if cell in contexts:
+                        positions[cell, coordinate] = i
+        # The first pass retained just the text targets in document order.
+        for cell in contexts:
             lines = [f"Worksheet: {name}; cell {cell.get('r', '?')}"]
             if cell in coordinates:
                 row, column = coordinates[cell]

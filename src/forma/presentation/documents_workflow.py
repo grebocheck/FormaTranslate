@@ -44,7 +44,37 @@ class DocumentInspection:
             raise Cancelled()
 
 
+def _pdf_route(document):
+    mode = document.get("pdfMode", "auto")
+    return document.get("pdfRoute") if mode == "auto" else mode
+
+
 class DocumentWorkflow:
+    def documentModelPlan(self):
+        """Describe configured stages, never infer billed calls from a model name."""
+        run = self._run_context
+        statuses = {"queued", "translating"} if run else {"loading", "ready", "error", "cancelled"}
+        pending = [d for d in self._documents if d["status"] in statuses]
+        selected = self._workspace_document() if not run and not pending else None
+        if selected and selected["status"] == "done":
+            return {
+                "recorded": True,
+                "model": selected.get("model", ""),
+                # Older records may omit review metadata. An empty string means explicitly off.
+                "reviewModel": selected.get("reviewModel"),
+                "directPdf": selected.get("format") == "PDF"
+                and Path(selected.get("output") or "").suffix.lower() == ".pdf",
+            }
+        settings = run.settings if run else self._settings
+        direct = sum(d.get("format") == "PDF" and _pdf_route(d) == "direct" for d in pending)
+        return {
+            "recorded": False,
+            "model": settings.model,
+            "reviewModel": (settings.review_model or settings.model) if not run or run.options.review else "",
+            "directPdf": bool(pending) and direct == len(pending),
+            "mixedPdf": 0 < direct < len(pending),
+        }
+
     def pendingPdf(self):
         statuses = {"queued", "translating"} if self._translation_active else {"ready", "error", "cancelled"}
         for document in self._documents:
@@ -84,9 +114,7 @@ class DocumentWorkflow:
         if document.get("phase") == "waiting_ocr":
             text = "Збережіть DOCX в ABBYY та імпортуйте його. Переклад продовжиться автоматично."
             return {"workflowText": tr(text), "workflowKind": "manual"}
-        route = document.get("pdfMode", "auto")
-        if route == "auto":
-            route = document.get("pdfRoute")
+        route = _pdf_route(document)
         if route not in {"ocr", "direct"}:
             return {}
         if route == "ocr":
@@ -116,28 +144,29 @@ class DocumentWorkflow:
         document = self._workspace_document()
         return {**self._workspace_row(document), **self._workflow_details(document)} if document else {}
 
-    def segments(self):
+    def _segment_source(self):
         document = self._workspace_document()
         if not document:
-            self._segments_cache = None
-            return []
+            return None, (), None, current_language()
         result = document.get("result")
         if (self._review_view_id == document["id"] and self._review_context
                 and (document.get("history") or self._review_context.get("previewMatches"))
                 and self._review_request_key == self._current_review_key()):
             result = self._review_context.get("result")
-        segments = result.segments if result else document.get("segments", [])
-        language = current_language()
-        cached = self._segments_cache
-        # Worker results replace whole snapshots; keep only the selected snapshot.
-        if (
-            cached
-            and cached[0] is document
-            and cached[1] is segments
-            and cached[2] is result
-            and cached[3] == language
-        ):
-            return cached[4]
+        segments = result.segments if result else document.get("segments", ())
+        return document, segments, result, current_language()
+
+    @staticmethod
+    def _same_segment_source(previous, source):
+        # Worker results replace whole snapshots. Never compare segment lists by value.
+        return (previous is not None and previous[0] is source[0] and previous[1] is source[1]
+                and previous[2] is source[2] and previous[3] == source[3])
+
+    def segments(self):
+        source = self._segment_source()
+        if self._same_segment_source(self._segments_cache, source):
+            return self._segments_cache[4]
+        _, segments, result, _ = source
         rows = [
             {
                 "location": tr(s.location),
@@ -146,7 +175,7 @@ class DocumentWorkflow:
             }
             for s in segments
         ]
-        self._segments_cache = (document, segments, result, language, rows)
+        self._segments_cache = (*source, rows)
         return rows
 
     def issues(self):
@@ -423,6 +452,7 @@ class DocumentWorkflow:
             dict(self._glossary),
             instructions=self._settings.translation_instructions,
             memory_project_id=self._settings.memory_project_id,
+            uniform_repeats=self.uniformRepeats,
         )
         self._start_documents(pending, options)
 
@@ -573,6 +603,16 @@ class DocumentWorkflow:
         self._notice("Завершуємо поточну операцію перед закриттям…")
         return False
 
+    def _flush_progress(self):
+        self._progress_timer.stop()
+        for doc in self._documents:
+            if doc["id"] in self._progress_rows:
+                self._document_model.update_row(self._document_row(doc))
+                self._workspace_document_model.update_row(self._workspace_row(doc))
+        self._progress_rows.clear()
+        self._skip_document_sync = True
+        self.changed.emit()
+
     def _handle_event(self, kind, payload):
         if kind == "ocr_handoff":
             if not self._pdf_continuation or not self._pdf_continuation.context(payload["promptId"]):
@@ -630,6 +670,9 @@ class DocumentWorkflow:
                 if not self._review_document_id and self._selected == doc["id"]:
                     self._review_document_id = doc["id"]
             elif kind == "queued":
+                # _start_documents already persisted the entire initial queue.
+                if doc["status"] == "queued":
+                    return
                 doc.update(
                     status="queued",
                     phase="",
@@ -640,6 +683,12 @@ class DocumentWorkflow:
                     elapsedSeconds=0,
                 )
             elif kind == "progress":
+                phase = payload.get("phase", "translating")
+                if doc.get("phase") == "waiting_ocr" and phase == "preparing":
+                    phase = "waiting_ocr"
+                transition = doc["status"] != "translating" or doc.get("phase") != phase
+                if not transition and doc.get("progress") == payload["percent"] and doc.get("statusText") == payload["text"]:
+                    return
                 if not doc.get("startedAt"):
                     doc["startedAt"] = int(time.time() * 1000)
                     self._persist_queue()
@@ -647,13 +696,17 @@ class DocumentWorkflow:
                     progress=payload["percent"],
                     statusText=payload["text"],
                     status="translating",
-                    phase=(
-                        "waiting_ocr"
-                        if doc.get("phase") == "waiting_ocr" and payload.get("phase") == "preparing"
-                        else payload.get("phase", "translating")
-                    ),
+                    phase=phase,
                     error="",
                 )
+                # Keep state current, but present only the latest update per row
+                # in a burst. Phase changes also control Pause, so show them now.
+                self._progress_rows.add(doc["id"])
+                if transition:
+                    self._flush_progress()
+                elif not self._progress_timer.isActive():
+                    self._progress_timer.start()
+                return
             elif kind in ("file_error", "cancelled"):
                 if doc.get("startedAt"):
                     doc["elapsedSeconds"] = max(0, int(time.time() - doc["startedAt"] / 1000))
@@ -670,6 +723,10 @@ class DocumentWorkflow:
                 )
                 self._notice(payload["error"], "error" if kind == "file_error" else "info")
                 self._record_history(doc)
+                # The user can open Review while the worker is still running.
+                # Its report key changes when a diagnostic arrives or is cleared.
+                if self._workspace_mode == "review" and self._selected == doc["id"]:
+                    self.activateReview()
             elif kind == "result":
                 result = payload["result"]
                 doc.pop("recoveryCheckpoint", None)
@@ -696,10 +753,5 @@ class DocumentWorkflow:
                 self._record_history(doc)
                 if self._review_document_id == doc["id"]:
                     self._reload_review()
-        if kind != "progress":
-            self._persist_queue()
-        else:
-            self._document_model.update_row(self._document_row(doc))
-            self._workspace_document_model.update_row(self._workspace_row(doc))
-            self._skip_document_sync = True
+        self._persist_queue()
         self.changed.emit()

@@ -11,7 +11,12 @@ from contextvars import copy_context
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from forma.accounting.context import operation_ids, usage_context, usage_operation
+from forma.accounting.context import (
+    completed_requests,
+    operation_ids,
+    usage_context,
+    usage_operation,
+)
 from forma.core.models import (
     CapacityError,
     FormaError,
@@ -175,16 +180,36 @@ def blocking_issues(segment: Segment, text: str, options: Options, *, draft=Fals
     ]
 
 
-def batched(segments: list[Segment], max_chars: int = 6500):
+def batched(segments: list[Segment], max_chars: int = 6500, *, max_items: int = 8):
     batch, size = [], 0
     for segment in segments:
-        if batch and (size + len(segment.source) > max_chars or len(batch) >= 8):
+        if batch and (size + len(segment.source) > max_chars or len(batch) >= max_items):
             yield batch
             batch, size = [], 0
         batch.append(segment)
         size += len(segment.source)
     if batch:
         yield batch
+
+
+class StageProgress:
+    """Track the two passes under the same lock as the document's results."""
+
+    def __init__(self, total, translations, drafts, *, review):
+        self.total = total
+        self.translations = translations
+        # Checkpoints retain drafts even after editing. Count each ID just once
+        # per pass, without rescanning both dictionaries on every update.
+        self.first_pass = translations.keys() | drafts.keys() if review else None
+
+    def record(self, ids):
+        if self.first_pass is not None:
+            self.first_pass.update(ids)
+
+    def percent(self) -> int:
+        finished = len(self.translations)
+        translated = len(self.first_pass) if self.first_pass is not None else finished
+        return 5 + 44 * (translated + finished) // self.total
 
 
 def file_digest(path: Path) -> str:
@@ -195,6 +220,8 @@ def file_digest(path: Path) -> str:
 def checkpoint_fingerprint(source_hash: str, options: Options, settings: Settings, *, memory_policy="", memory_generation="", legacy=False, document_profile=1):
     values = asdict(options)
     values.pop("pdf_mode", None)  # A preparation route is not a translation policy.
+    if not options.uniform_repeats:
+        values.pop("uniform_repeats", None)  # Preserve pre-existing scoped checkpoints.
     if not values.get("memory_project_id"):
         # Preserve checkpoints written before project memory was introduced.
         values.pop("memory_project_id", None)
@@ -273,7 +300,7 @@ def read_response(response: dict, batch: list[Segment]) -> dict[str, str]:
 
 
 def response_candidates(
-    response: dict, batch: list[Segment]
+    response: dict, batch: list[Segment], *, aliases: dict[str, str] | None = None,
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Recover unique requested IDs; missing/ambiguous entries alone need a retry.
 
@@ -290,6 +317,8 @@ def response_candidates(
         if not isinstance(item, dict):
             continue
         sid = item.get("id")
+        if aliases is not None and isinstance(sid, str):
+            sid = aliases.get(sid)
         if not isinstance(sid, str) or sid not in expected:
             continue
         if sid in seen:
@@ -395,20 +424,27 @@ class TranslationEngine:
             if not pending:
                 return accepted
             self.control.check()
+            # Internal Office IDs contain paths. A local alias only lives in
+            # this request. Retries use the full IDs in diagnostic feedback.
+            compact = common.get("uniform_repeats") and not (
+                errors or incumbents or memory_references or common.get("paragraph_validation_errors")
+            )
+            wire_ids = {s.id: str(i) if compact else s.id for i, s in enumerate(pending)}
             payload = {
                 **common,
                 "segments": [
-                    {"id": s.id, "text": locked[s.id][0], "neighboring_context": s.context}
+                    {"id": wire_ids[s.id], "text": locked[s.id][0],
+                     **({} if compact and not s.context else {"neighboring_context": s.context})}
                     for s in pending
                 ],
             }
             if drafts is not None:
                 current_drafts = {s.id: incumbents[s.id] if s.id in incumbents else drafts[s.id] for s in pending}
                 payload["drafts"] = {
-                    s.id: lock_draft(current_drafts[s.id], locked[s.id][1]) for s in pending
+                    wire_ids[s.id]: lock_draft(current_drafts[s.id], locked[s.id][1]) for s in pending
                 }
                 payload["draft_issues"] = [
-                    f"{s.id}: {issue.message}"
+                    f"{wire_ids[s.id]}: {issue.message}"
                     for s in pending
                     for issue in translation_issues(s, current_drafts[s.id], options)
                 ]
@@ -451,6 +487,12 @@ class TranslationEngine:
             )
             if common.get("automatic_glossary_policy") == 2:
                 instruction += GLOSSARY_POLICY
+            if common.get("uniform_repeats"):
+                instruction += (
+                    "\nItems are independent. Use the project terminology consistently. Preserve "
+                    "number words as words, digits as digits, decimal precision, and every sign. "
+                    "Keep units in the target language. Do not add grouping separators or units."
+                )
             if common.get("memory_context_version") == 2:
                 instruction += (
                     "\nEach segment has its own authoritative document/section or worksheet context. "
@@ -510,7 +552,7 @@ class TranslationEngine:
                             retain_completed_on_cancel=True,
                             **({"model": self.settings.review_model} if drafts is not None else {}),
                         ),
-                        pending,
+                        pending, aliases={alias: sid for sid, alias in wire_ids.items()} if compact else None,
                     )
             except CapacityError:
                 if revisions:
@@ -765,7 +807,7 @@ class TranslationEngine:
             effective = options
             if options.memory_project_id:
                 effective = replace(
-                    options, memory_project_id="", glossary=dict(self.memory_run.glossary),
+                    options, memory_project_id="", uniform_repeats=False, glossary=dict(self.memory_run.glossary),
                     auto_glossary=False,
                 )
             return translate_pdf(
@@ -819,7 +861,9 @@ class TranslationEngine:
         *, prepared=None, started=None,
     ) -> TranslationResult:
         self.control.check()
-        self.settings.validate()
+        # Check both models before paying for a draft. Direct PDF translation
+        # uses only the primary model; OCR calls this method again with a DOCX.
+        self.settings.validate(review=options.review and source.suffix.lower() != ".pdf")
         options.validate()
         if source.suffix.lower() == ".pdf":
             return self._translate_pdf(source, folder, options, progress)
@@ -890,11 +934,13 @@ class TranslationEngine:
                         continue
                     destination[segment.id] = candidate
         cached = len(translations)
+        stages = StageProgress(len(document.segments), translations, drafts, review=options.review)
 
         def save_stage(values, *, reviewed):
             with state_lock:
                 destination = translations if reviewed else drafts
                 destination.update(values)
+                stages.record(values)
                 # Pending optional revisions must retain the completed seed's
                 # role if another batch saves before this one starts. These
                 # are old validated finals, never new provisional responses.
@@ -903,8 +949,7 @@ class TranslationEngine:
 
         def report_stage(message):
             with state_lock:
-                completed = len(translations)
-                progress(5 + int(88 * completed / len(document.segments)), message)
+                progress(stages.percent(), message)
 
         provider = self.provider or Provider(self.settings, self.control)
         try:
@@ -1096,6 +1141,7 @@ class TranslationEngine:
                     output_sha256=file_digest(stage),
                     extraction_profile=document.extraction_profile,
                     engine=document.engine,
+                    completed_requests=completed_requests(provider),
                     **operation_ids(),
                 )
                 self._publish_office(result, options, stage, prepared)

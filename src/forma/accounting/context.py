@@ -8,6 +8,7 @@ scope at the actual request boundary rather than sharing mutable provider state.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
@@ -80,3 +81,20 @@ def operation_ids() -> dict:
     """Public report IDs allow local cost lookup without filenames in the ledger."""
     context = current_attribution()
     return {"usage_run_id": context["run_id"], "usage_document_id": context["document_id"]}
+
+
+def completed_requests(provider) -> dict[str, int] | None:
+    """Count successful responses for just this invocation, never publish raw ledger data."""
+    if provider is None:
+        return {}  # Project memory satisfied the entire document.
+    records = getattr(provider, "usage_records", None)
+    if not isinstance(records, list):
+        return None
+    context = current_attribution()
+    return dict(Counter(
+        _choice(record.get("stage"), STAGES)
+        for record in records
+        if isinstance(record, dict)
+        and record.get("run_id") == context["run_id"]
+        and record.get("document_id") == context["document_id"]
+    ))

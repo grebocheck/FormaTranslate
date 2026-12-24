@@ -6,6 +6,7 @@ import httpx
 import pytest
 from docx import Document
 
+from forma.accounting.usage import UsageLedger
 from forma.core.models import FormaError, Options
 from forma.providers.client import TRANSLATION_SCHEMA, Provider
 from forma.providers.presets import preset_settings
@@ -25,6 +26,95 @@ def _translations(payload):
         {"id": segment["id"], "text": segment["text"].replace("Energy", "Енергія")}
         for segment in json.loads(payload)["segments"]
     ]})
+
+
+@pytest.mark.parametrize("mode", ["responses", "chat"])
+def test_terra_translation_and_sol_review_bill_their_own_model(tmp_path, mode):
+    settings = Settings(api_key="synthetic", **preset_settings("openai")).with_overrides(
+        model="gpt-6.1-terra", review_model="gpt-6.2-sol", api_mode=mode,
+    )
+    calls = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append(body["model"])
+        assert body["prompt_cache_options"] == {"mode": "explicit", "ttl": "30m"}
+        if mode == "responses":
+            assert request.url.path == "/v1/responses" and body["reasoning"] == {"effort": "low"}
+            messages = body["input"]
+            incoming, outgoing = "input_tokens", "output_tokens"
+        else:
+            assert request.url.path == "/v1/chat/completions" and body["reasoning_effort"] == "low"
+            messages = body["messages"]
+            incoming, outgoing = "prompt_tokens", "completion_tokens"
+        assert messages[0]["content"][0]["prompt_cache_breakpoint"] == {"mode": "explicit"}
+        payload = json.loads(messages[-1]["content"])
+        segment = payload["segments"][0]
+        if body["model"] == settings.review_model:
+            text = payload["drafts"][segment["id"]]
+            assert "Енергія" in text
+            text = text.replace("Енергія", "Електроенергія")
+        else:
+            text = segment["text"].replace("Energy", "Енергія")
+        answer = json.dumps({"segments": [{"id": segment["id"], "text": text}]})
+        data = {"usage": {
+            incoming: 10_000, outgoing: 1000,
+            incoming + "_details": {"cached_tokens": 4000, "cache_write_tokens": 5000},
+            outgoing + "_details": {"reasoning_tokens": 200},
+        }}
+        if mode == "responses":
+            data.update(status="completed", output=[_message(answer)])
+        else:
+            data.update(choices=[{"message": {"content": answer}, "finish_reason": "stop"}])
+        # Missing returned model names must fall back to the actual requested model.
+        return httpx.Response(200, json=data)
+
+    source = tmp_path / "energy.docx"
+    document = Document()
+    document.add_paragraph("Energy")
+    document.save(source)
+    provider = Provider(settings, transport=httpx.MockTransport(handler))
+    try:
+        result = TranslationEngine(settings, provider=provider).translate(
+            source, tmp_path / "out", Options("en", "uk", review=True, auto_glossary=False)
+        )
+    finally:
+        provider.close()
+    assert calls == [settings.model, settings.review_model]
+    assert Document(result.output).paragraphs[0].text == "Електроенергія"
+    counts = json.loads(result.report.read_text(encoding="utf-8"))["completed_requests"]
+    assert counts == {"draft": 1, "review": 1}
+    ledger = UsageLedger()
+    operation = ledger.operation_summary(settings, result.usage_run_id)
+    assert {row["stage"]: row["cost"] for row in operation["stages"]} == {
+        "draft": 12_450_000, "review": 24_900_000,
+    }
+    assert {row["model"]: row["cost"] for row in ledger.summary(settings)["models"]} == {
+        settings.model: 12_450_000, settings.review_model: 24_900_000,
+    }
+
+
+@pytest.mark.parametrize("mode", ["responses", "chat"])
+def test_sol_effort_is_checked_before_paying_for_a_terra_draft(tmp_path, mode):
+    settings = Settings(api_key="synthetic", model="gpt-6.1-terra", review_model="gpt-6.2-sol",
+                        api_mode=mode, reasoning_effort="none")
+    settings.validate(review=False)
+    settings.with_overrides(base_url="https://custom.invalid/v1").validate(review=True)
+    settings.with_overrides(reasoning_effort="").validate(review=True)
+    with pytest.raises(FormaError, match="GPT-6.2 Sol.*none"):
+        settings.with_overrides(model="gpt-6.2-sol-2026-12-24").validate()
+    source = tmp_path / "source.txt"
+    source.write_text("Energy", encoding="utf-8")
+    transport = httpx.MockTransport(lambda _: pytest.fail("No request may leave the application"))
+    provider = Provider(settings, transport=transport)
+    try:
+        with pytest.raises(FormaError, match="GPT-6.2 Sol.*none"):
+            TranslationEngine(settings, provider=provider).translate(source, tmp_path, Options("en", "uk"))
+        with pytest.raises(FormaError, match="GPT-6.2 Sol.*none"):
+            provider.complete("Review", {}, TRANSLATION_SCHEMA, model=settings.review_model)
+    finally:
+        provider.close()
+    assert settings.reasoning_effort == "none"
 
 
 @pytest.mark.parametrize("identifier", ["openai", "gemini", "gemini-free", "anthropic", "lmstudio", "ollama"])

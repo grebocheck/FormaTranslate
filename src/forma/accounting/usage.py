@@ -24,12 +24,13 @@ from forma.core.models import FormaError
 from forma.settings.config import data_directory
 from forma.settings.connection import connection_identity, legacy_connection_urls, legacy_endpoint
 
-PRICE_DATE = "2026-11-10"
+PRICE_DATE = "2026-12-24"
 PRICE_URL = "https://developers.openai.com/api/docs/pricing"
 # Standard processing: input, cached input, output. Cache writes replace the
 # ordinary input rate (1.25x for 30m, 2.5x for 12h); they are not an additive fee.
 OPENAI_RATES = {
     "gpt-6-astra": ("10", "1", "50"),
+    "gpt-6.2-sol": ("2", ".10", "10"),
     "gpt-6.1-sol": ("2", ".10", "10"),
     "gpt-6.1-terra": ("1", ".05", "5"),
     "gpt-6-luna": (".10", ".01", ".50"),
@@ -59,6 +60,7 @@ OPENAI_RATES = {
 }
 LONG_CONTEXT = {
     "gpt-6-astra",
+    "gpt-6.2-sol",
     "gpt-6.1-sol",
     "gpt-6.1-terra",
     "gpt-6-luna",

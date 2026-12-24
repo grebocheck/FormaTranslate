@@ -205,6 +205,56 @@ def test_progress_changes_only_its_document_row_without_resetting_delegates(
     assert retained.isValid() and retained.row() == 0 and resets.count() == 0
 
 
+def test_progress_bursts_share_a_refresh_without_delaying_phase_changes(
+    factory, qapp, docx_file, tmp_path, monkeypatch,
+):
+    other = tmp_path / "second.docx"
+    shutil.copyfile(docx_file, other)
+    backend = factory()
+    backend.addFiles([str(docx_file), str(other)])
+    pump(qapp, lambda: not backend._threads)
+    first, second = backend._documents
+    for doc in (first, second):
+        doc.update(status="queued", statusText="У черзі", phase="")
+    backend.changed.emit()
+    saved = []
+    monkeypatch.setattr(backend, "_persist_queue", lambda: saved.append(True))
+    changed = QSignalSpy(backend.changed)
+    entries = backend.workspaceDocumentModel
+    rows = QSignalSpy(entries.dataChanged)
+
+    def progress(doc, percent, phase="translating"):
+        backend._handle_event("progress", {
+            "id": doc["id"], "percent": percent, "text": f"Step {percent}", "phase": phase,
+        })
+
+    for doc in (first, second):
+        backend._handle_event("queued", {"id": doc["id"]})
+    assert not saved and not changed.count()
+    progress(first, 0, "preparing")
+    assert entries.data(entries.index(0), entries.ROW_ROLE)["phase"] == "preparing"
+    progress(first, 1)
+    progress(second, 1)
+    assert entries.data(entries.index(0), entries.ROW_ROLE)["phase"] == "translating"
+    assert changed.count() == rows.count() == 3
+    for i in range(2500):
+        progress(first, i % 100)
+        progress(second, i % 75)
+    assert changed.count() == 3 and rows.count() == 3
+    assert first["progress"] == 99 and second["progress"] == 24
+    pump(qapp, lambda: rows.count() == 5)
+    assert len(saved) == 2
+    for model in (backend.documentModel, entries):
+        assert model.data(model.index(0), model.ROW_ROLE)["progress"] == 99
+        assert model.data(model.index(1), model.ROW_ROLE)["progress"] == 24
+
+    progress(first, 100)
+    backend._handle_event("cancelled", {"id": first["id"], "error": "Stopped"})
+    assert entries.data(entries.index(0), entries.ROW_ROLE)["status"] == "cancelled"
+    assert not backend._progress_timer.isActive()
+    assert len(saved) == 3
+
+
 def test_queue_survives_restart_without_starting_api_and_missing_files_are_safe(
     factory, qapp, docx_file, tmp_path
 ):

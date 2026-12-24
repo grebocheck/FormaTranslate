@@ -22,6 +22,31 @@ def document_html(title: str, body: str, *, language: str = "uk") -> bytes:
     ).encode()
 
 
+def _review_summary(result: TranslationResult) -> str:
+    profile = result.translation_profile
+    if not profile or result.engine == "babeldoc":
+        return ""
+    lines = []
+    if "review_model" in profile:
+        reviewer = profile["review_model"] or tr("Вимкнено")
+        lines.append(f"{tr('Редакторська перевірка')} · {reviewer}")
+    counts = result.completed_requests
+    if counts is not None:
+        stages = {
+            "draft": "Початковий переклад", "review": "Редакторська перевірка",
+            "revision": "Цільове доопрацювання", "repair": "Виправлення після перевірки",
+            "glossary": "Узгодження термінології",
+        }
+        details = [
+            f"{tr(label)} · {counts.get(key, 0)}" for key, label in stages.items()
+            if counts.get(key) or (key == "review" and profile.get("review_model"))
+        ]
+        lines.append(f"{tr('Завершені запити цього запуску')} · {sum(counts.values())}")
+        if details:
+            lines.append("   /   ".join(details))
+    return "".join("<br>" + html.escape(line) for line in lines)
+
+
 def write_translation_report(
     result: TranslationResult, options: Options, model: str, *, settings=None, overwrite: bool = False,
     additional_artifacts: Mapping[Path, bytes | Path] | None = None,
@@ -98,7 +123,8 @@ def write_translation_report(
         f"<h1>{html.escape(tr('forma. / Звіт перекладу'))}</h1><p>{html.escape(result.source.name)}</p>"
         f"{preparation}"
         f'<div class="meta">{html.escape(options.source_language)} → {html.escape(options.target_language)} · '
-        f"{html.escape(model)} · {html.escape(duration)}<br>{html.escape(tr(token_text))}{memory_text}</div>"
+        f"{html.escape(model)} · {html.escape(duration)}{_review_summary(result)}"
+        f"<br>{html.escape(tr(token_text))}{memory_text}</div>"
         f"<h2>{html.escape(tr('Перевірка'))}</h2><ul>{checks}</ul>"
         f"<p><small>{html.escape(note)}</small></p>"
         f"<table><tr><th>{html.escape(tr('Оригінал'))}</th><th>{html.escape(tr('Переклад'))}</th></tr>{rows}</table>"

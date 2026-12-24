@@ -12,7 +12,62 @@ from forma.core.models import FormaError
 from forma.documents.comparison import compare_files, write_comparison
 from forma.documents.ooxml import R, S
 from forma.settings.config import Settings, save_preferences
-from forma.translation.quality import check_segment, parse_translation
+from forma.translation.quality import check_segment, parse_translation, protected_values
+
+
+@pytest.mark.parametrize(("source", "target"), [
+    ("грн/1000 м³", "UAH/1000 m³"),
+    ("грн/1000 м³", "UAH per 1000 m³"),
+    ("5 МВт/10,25 МВт·год", "5 MW/10.25 MWh"),
+    ("5 МВт/10,25 кВ", "5 MW/10.25 kV"),
+])
+def test_measured_rates_are_not_part_numbers(source, target):
+    assert not check_segment(f"<r0>{source}</r0>", f"<r0>{target}</r0>")
+
+
+@pytest.mark.parametrize(("target", "code"), [
+    ("USD/1000 m³", "quantity_units"),
+    ("UAH/1000 kWh", "quantity_units"),
+    ("UAH/100 m³", "numbers"),
+    ("ABC/1000 m³", "protected_values"),
+])
+def test_rate_validation_keeps_currency_units_amounts_and_identifiers(target, code):
+    assert code in {i.code for i in check_segment("<r0>грн/1000 м³</r0>", f"<r0>{target}</r0>")}
+    assert protected_values("Code UAH/1000 or MW/10") == {"UAH/1000": 1, "MW/10": 1}
+    assert protected_values("Code MW/10 kV") == {"MW/10": 1}
+
+
+def test_spreadsheet_filename_with_spaces_prompts_review_without_blocking():
+    sid = "xlsx-v22:xl/sharedStrings.xml#12"
+    source = "<r0>Дані за квітень 2024.xlsx</r0>"
+    target = "<r0>April data 2024.xlsx</r0>"
+    issues = check_segment(source, target, sid)
+    assert [(i.code, i.severity) for i in issues] == [("possible_filename", "warning")]
+    assert not check_segment(source, target, "docx-v18:word/document.xml#1")
+    assert "possible_filename" not in {i.code for i in check_segment(source, source, sid)}
+    assert not check_segment("<r0>Звіт: data.xlsx</r0>", "<r0>Report: data.xlsx</r0>", sid)
+    assert "protected_values" in {
+        i.code for i in check_segment(source, "<r0>April data 2024.pdf</r0>", sid)
+    }
+
+
+def test_misplaced_list_space_can_separate_a_model_and_a_decimal_rating():
+    source = "<r0>Лічильник ABC 4200 ,0,5s</r0>"
+    assert not check_segment(source, "<r0>Meter ABC 4200, 0.5s</r0>")
+    for rating in ("4200, 5s", "4200, 0.50s", "4201, 0.5s", "4200.0, 5s"):
+        assert "numbers" in {i.code for i in check_segment(source, f"<r0>Meter ABC {rating}</r0>")}
+    assert "numbers" in {
+        i.code for i in check_segment("<r0>1 ,5s</r0>", "<r0>1, 5s</r0>")
+    }
+
+
+def test_decimal_voltage_after_identifier_accepts_unit_space_but_checks_code_and_precision():
+    source = "<r0>Прилад ABC12,X0,4кВ</r0>"
+    target = "<r0>Device ABC12,X0.4 kV</r0>"
+    assert not check_segment(source, target)
+    assert "numbers" in {i.code for i in check_segment(source, target.replace("0.4", "0.40"))}
+    assert "protected_values" in {i.code for i in check_segment(source, target.replace("ABC", "DEF"))}
+    assert protected_values("ABC12.4 revision") == {"ABC12.4": 1}
 
 
 def test_markup_and_protected_values():

@@ -81,6 +81,33 @@ def failed_translation(qapp, tmp_path, monkeypatch):
     pump(qapp, lambda: not backend._threads)
 
 
+@pytest.mark.parametrize("review_visible", [True, False])
+def test_diagnostic_arriving_during_progress_is_visible_without_reopening_review(
+    qapp, failed_translation, review_visible,
+):
+    backend, _source, provider, _launches = failed_translation
+    document = backend._documents[0]
+    report = document.pop("diagnosticReport")
+    document.update(status="queued", startedAt=0)
+    if review_visible:
+        backend.setWorkspaceMode("review")
+    for percent in (1, 99):
+        backend._handle_event("progress", {"id": document["id"], "percent": percent, "text": "Checking"})
+    assert backend._progress_timer.isActive()
+    backend._handle_event("file_error", {
+        "id": document["id"], "error": "Validation blocked", "diagnosticReport": report,
+    })
+    assert not backend._progress_timer.isActive()
+    assert backend._library.load_queue()[0]["status"] == "error"
+    if not review_visible:
+        assert not backend.reviewSummary["loading"]
+        backend.setWorkspaceMode("review")
+    pump(qapp, lambda: not backend._threads)
+    assert backend.reviewDocument["recovery"]
+    assert backend.selectedReviewEntry["severity"] == "error"
+    assert not provider.calls
+
+
 def test_real_failure_controls_edit_validate_and_resume_without_api(qapp, failed_translation, monkeypatch):
     backend, _, resumed, launches = failed_translation
     opened = []

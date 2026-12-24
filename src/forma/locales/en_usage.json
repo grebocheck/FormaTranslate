@@ -36,6 +36,7 @@
   "Автотарифи OpenAI: %1, стандартна обробка. Враховано читання та запис кешу за даними API. Податки й регіональні доплати не включені. Точні списання перевіряйте у провайдера.": "Automatic OpenAI rates: %1, standard processing. Includes cache reads and writes reported by the API. Excludes taxes and regional surcharges. Check your provider for actual charges.",
   "Залишок невідомий: після введення балансу є запити без повної оцінки вартості.": "Remaining balance unknown: some requests since the balance entry have no complete cost estimate.",
   "Витрати за етапами": "Costs by stage",
+  "Завершені запити цього запуску": "Completed requests in this run",
   "Початковий переклад": "Initial translation",
   "Редакторська перевірка": "Editorial review",
   "Цільове доопрацювання": "Targeted revision",

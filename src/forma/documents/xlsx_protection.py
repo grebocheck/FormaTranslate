@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from bisect import bisect_left
 from collections import defaultdict
+from functools import lru_cache
 
 from forma.core.models import Issue
 from forma.documents.ooxml import S
@@ -19,14 +20,23 @@ _IDENTIFIER = re.compile(
     r"(?<![\w.])(?:(?:'((?:[^']|'')+)'|([\w.]+))!)?([\w.]+)(?![\w.(])"
 )
 _TEXT_TEST = re.compile(
-    r'[=<>"]|\b(?:[A-Z]*IFS?|[VHX]?LOOKUP|X?MATCH|EXACT|FIND|SEARCH|SWITCH|FILTER|'
+    r'\b(?:[A-Z]*IFS?|[VHX]?LOOKUP|X?MATCH|EXACT|FIND|SEARCH|SWITCH|FILTER|'
     r'INDIRECT|OFFSET|SUBSTITUTE|REPLACE|LEFT|RIGHT|MID|LEN|UPPER|LOWER|TRIM|REGEX\w*)\s*\(', re.I,
 )
+_DYNAMIC = re.compile(r"\b(?:INDIRECT|OFFSET)\s*\(", re.I)
+_QUOTED = re.compile(r'"(?:[^"]|"")*"')
 _MAX_ROW, _MAX_COLUMN = 1048576, 16384
 _SHEET = (1, _MAX_ROW, 1, _MAX_COLUMN)
 _ZERO = re.compile(r"0+(?:\.0+)?")
 
 
+def _text_test(text):
+    # The common case is a reference or arithmetic without any function.
+    return ('"' in text or "=" in text or "<" in text or ">" in text
+            or "(" in text and _TEXT_TEST.search(text))
+
+
+@lru_cache(maxsize=1024)
 def _column(letters):
     value = 0
     for char in letters.upper():
@@ -38,13 +48,19 @@ def _rectangle(address):
     if len(address) > 40:
         return None
     start, _, end = address.replace("$", "").partition(":")
+    if not end:
+        match = _CELL.fullmatch(start)
+        if match:
+            row, col = int(match[2]), _column(match[1])
+            return row, row, col, col
+        return None
     if start.isalpha() and end.isalpha():
         left, right = sorted((_column(start), _column(end)))
         return 1, _MAX_ROW, left, right
     if start.isdecimal() and end.isdecimal():
         top, bottom = sorted((int(start), int(end)))
         return top, bottom, 1, _MAX_COLUMN
-    left, right = _CELL.fullmatch(start), _CELL.fullmatch(end or start)
+    left, right = _CELL.fullmatch(start), _CELL.fullmatch(end)
     if not left or not right:
         return None
     rows = int(left[2]), int(right[2])
@@ -163,6 +179,7 @@ class WorkbookProtection:
         dependencies = _FormulaInputs(document, workbook, sheets, names, self.tables, self.legacy)
         self.inputs = dependencies.inputs
         self.extended |= dependencies.extended
+        del dependencies  # Release formula nodes and range indexes before collecting excluded cells.
 
         hidden = bool(self.hidden_parts or self.hidden)
         headers, inputs = False, False
@@ -179,13 +196,19 @@ class WorkbookProtection:
                 continue
             if part not in self.hidden and part not in self.headers and part not in self.inputs:
                 continue
-            for cell in document._tree(part).iter(f"{{{S}}}c"):
-                if cell.get("t") not in {"s", "inlineStr"} and part not in self.hidden:
+            formula = f"{{{S}}}f"
+            for index, cell in enumerate(document._tree(part).iter(f"{{{S}}}c")):
+                if index % 4096 == 0:
+                    document.check_cancel()
+                text_cell = cell.get("t") in {"s", "inlineStr"}
+                # Profiles protecting a hidden sheet already exclude formula
+                # results and empty numeric cells from all neighboring context.
+                if not text_cell and (part not in self.hidden or not len(cell) or cell[0].tag == formula):
                     continue
                 position = self._position(cell.get("r", ""))
                 if part in self.hidden and self.hidden[part].contains(position):
                     self.excluded.add(cell)
-                elif cell.get("t") in {"s", "inlineStr"}:
+                elif text_cell:
                     if part in self.headers and self.headers[part].contains(position):
                         self.excluded.add(cell)
                         headers = True
@@ -278,11 +301,14 @@ class _FormulaInputs:
         self.processed_ranges = set()
         self.indexes = {}
         self.definitions = {}
+        # Bound the coordinate cache to this workbook, never its formulas or text.
+        self.rectangle = lru_cache(maxsize=4096)(_rectangle)
         owners = [names.get(node.get("name", "").casefold()) for node in workbook.iter(f"{{{S}}}sheet")]
         for node in workbook.iter(f"{{{S}}}definedName"):
             scope = node.get("localSheetId", "")
             owner = owners[int(scope)] if not legacy and scope.isdecimal() and int(scope) < len(owners) else None
             self.definitions[owner, node.get("name", "").casefold()] = node
+        self.identifiers = {name for _, name in self.definitions} | set(tables)
         for part in sheets:
             # Even a hidden worksheet may consume an input on a visible one.
             for index, node in enumerate(document._tree(part).iter(f"{{{S}}}f")):
@@ -291,7 +317,7 @@ class _FormulaInputs:
                 text = node.text or ""
                 if node.get("t") == "shared" and text:
                     self.shared[part, node.get("si")] = node
-                if _TEXT_TEST.search(text):
+                if _text_test(text):
                     self.pending.append((part, node))
                 else:
                     if legacy:
@@ -316,21 +342,22 @@ class _FormulaInputs:
 
     def _formula(self, part, node):
         formula = node.text or ""
-        if not _TEXT_TEST.search(formula):
+        if not _text_test(formula):
             alias = _REFERENCE.fullmatch(formula.strip())
             if alias and _CELL.fullmatch(alias[3]) and (self.legacy or node.get("t") != "shared"):
                 self._references(part, formula)
                 return
             self.extended = True
         # Preserve operands, not string constants that look like references.
-        expression = re.sub(r'"(?:[^"]|"")*"', '""', formula)
-        literal = list(re.finditer(r'\bINDIRECT\s*\(\s*"([^"]+)"\s*[,)]', formula, re.I))
-        for match in literal:
-            self._references(part, match[1])
-        if (len(literal) < len(re.findall(r'\bINDIRECT\s*\(', expression, re.I))
-                or re.search(r'\bOFFSET\s*\(', expression, re.I)):
-            self._protect(part, _SHEET)
-        if self.definitions or self.tables:
+        expression = _QUOTED.sub('""', formula) if '"' in formula else formula
+        if "(" in formula and _DYNAMIC.search(formula):
+            literal = list(re.finditer(r'\bINDIRECT\s*\(\s*"([^"]+)"\s*[,)]', formula, re.I))
+            for match in literal:
+                self._references(part, match[1])
+            if (len(literal) < len(re.findall(r'\bINDIRECT\s*\(', expression, re.I))
+                    or re.search(r'\bOFFSET\s*\(', expression, re.I)):
+                self._protect(part, _SHEET)
+        if self.identifiers and self._may_reference_name(expression):
             if self.legacy:
                 identifiers = ((part, value) for value in re.findall(r"[\w.]+", expression.casefold()))
             else:
@@ -364,10 +391,19 @@ class _FormulaInputs:
         shared = _rectangle(node.get("ref", "")) if node.get("t") == "shared" else None
         self._references(part, expression, shared)
 
+    def _may_reference_name(self, expression):
+        # Print ranges are often the only defined names in a large workbook.
+        # Skip identifier tokenization only if a match is impossible. For many
+        # names use the original single pass, not one scan per name.
+        if len(self.identifiers) > 16:
+            return True
+        folded = expression.casefold()
+        return any(name in folded for name in self.identifiers)
+
     def _references(self, part, expression, shared=None):
         for match in _REFERENCE.finditer(expression):
             owner = self._owner(part, match)
-            bounds = _rectangle(match[3])
+            bounds = self.rectangle(match[3])
             if owner and bounds:
                 if shared:
                     # Include relative operands of follower formulas whose XML
@@ -378,12 +414,16 @@ class _FormulaInputs:
                 self._protect(owner, bounds)
 
     def _owner(self, part, match):
-        sheet = (match[1] or match[2] or "").replace("''", "'")
-        return self.names.get(sheet.casefold()) if sheet else part
+        sheet = match[1] or match[2]
+        return self.names.get(sheet.replace("''", "'").casefold()) if sheet else part
 
     def _protect(self, part, bounds):
         """Visit only existing formulas, never materialize all cells of a reference."""
-        self.inputs[part].add(bounds)
+        ranges = self.inputs[part]
+        if _SHEET in ranges.areas and bounds[1] <= _MAX_ROW and bounds[3] <= _MAX_COLUMN:
+            # Every formula was queued when this sheet became fully protected.
+            return
+        ranges.add(bounds)
         formulas = self.formulas.get(part)
         if not formulas:
             return
@@ -396,6 +436,8 @@ class _FormulaInputs:
         if _SHEET in self.inputs[part].areas:
             self.pending.extend((part, node) for node in formulas.values())
             formulas.clear()
+            self.indexes.pop((part, True), None)
+            self.indexes.pop((part, False), None)
             return
         if (part, bounds) in self.processed_ranges:
             return

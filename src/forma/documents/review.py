@@ -41,6 +41,7 @@ SEGMENT_CHECK_CODES = {
     "formatting",
     "numbers",
     "protected_values",
+    "possible_filename",
     "missing_text",
     "quantity_units",
     "unchanged",
@@ -206,6 +207,14 @@ def parse_report_data(data: dict, path: Path) -> tuple[TranslationResult, Option
             elif not valid_profile_text(value):
                 raise ValueError("translation profile value")
         result.translation_profile = dict(profile)
+        if "completed_requests" in data:
+            from forma.accounting.context import STAGES
+
+            counts = data["completed_requests"]
+            if (not isinstance(counts, dict) or not counts.keys() <= STAGES or
+                    any(type(value) is not int or value < 0 for value in counts.values())):
+                raise ValueError("request counts")
+            result.completed_requests = dict(counts)
         result.preparation = _parse_preparation(data, options)
         if result.preparation:
             if engine not in {"forma-ooxml", "forma-corpus"}:

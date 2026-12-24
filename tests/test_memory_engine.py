@@ -694,6 +694,7 @@ def test_manual_failure_recovery_is_local_final_and_rejects_changed_project_poli
 def test_legacy_checkpoint_identity_stays_compatible_without_memory():
     options, settings = Options(auto_glossary=False), Settings()
     old_options = asdict(options)
+    old_options.pop("uniform_repeats")
     old_options.pop("memory_project_id")
     old_options.pop("pdf_mode")  # Routing was absent from the original protocol-5 checkpoint.
     identity = {"protocol": 5, "file": "c" * 64, "base": settings.base_url,

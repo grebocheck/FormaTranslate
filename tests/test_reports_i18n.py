@@ -66,6 +66,34 @@ def test_report_localizes_only_html_presentation_and_keeps_json_and_document_tex
         set_language(previous_language)
 
 
+def test_report_distinguishes_configured_editor_from_actual_calls(tmp_path):
+    previous_language = current_language()
+    try:
+        for index, counts in enumerate((None, {}, {"draft": 2, "review": 1, "repair": 1})):
+            result = TranslationResult(
+                tmp_path / "source.docx", tmp_path / f"out-{index}.docx", [], {}, [],
+                translation_profile={"review_model": "model <script>"},
+                completed_requests=counts,
+            )
+            for language, title in (("en", "Completed requests in this run"),
+                                    ("uk", "Завершені запити цього запуску")):
+                set_language(language)
+                write_translation_report(result, Options(), "model", overwrite=True)
+                page = html.fromstring(result.report.with_suffix(".html").read_bytes())
+                text = page.find_class("meta")[0].text_content()
+                assert "model <script>" in text and not page.findall(".//script")
+                assert (title in text) == (counts is not None)
+                if counts is not None:
+                    assert f"{title} · {sum(counts.values())}" in text
+                if language == "en":
+                    assert ("Editorial review · 1" in text) == bool(counts)
+                    assert ("Editorial review · 0" in text) == (counts == {})
+                data = json.loads(result.report.read_text(encoding="utf-8"))
+                assert data.get("completed_requests") == counts
+    finally:
+        set_language(previous_language)
+
+
 def test_report_localizes_success_and_manual_usage_note(tmp_path):
     result = TranslationResult(
         tmp_path / "source.docx",

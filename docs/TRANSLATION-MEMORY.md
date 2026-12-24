@@ -13,6 +13,12 @@ The selected project keeps one shared glossary for its documents. Separate autom
 
 To remove a project, select it and open **References & glossary… → Delete project…**. The confirmation names the project and explains what will be removed. **Delete permanently** deletes its translation-memory entries, glossary revisions and reference records; original documents, translated files and document history stay intact. Deleting the selected project turns project memory Off and restores the ordinary glossary. Deletion is unavailable during active work or an unsaved Review edit.
 
+## Repeated wording in sets of DOCX or XLSX files
+
+Choose a project and turn on **Parameters → Shared repetitions** for standardized forms and reports. Forma can reuse an exact match across different paragraphs or cells when the marked-up source, structural role, extraction profile and translation policy match. This mode omits the surrounding text and disables adaptation from similar passages. Leave it off for context-dependent labels, narrative text or ambiguous terms.
+
+This option starts off and resets when you switch projects or restart Forma. To resume a run, select the same project and enable the same option again. The two modes keep separate memory matches and checkpoints. The first file to process a repeated passage can also supply its reviewed wording to other files in the queue.
+
 ## Make a glossary without a CSV file
 
 A glossary is your list of terms and their preferred translations, such as a technical term, an official organization name or an agreed abbreviation. Use translations your organization or customer already approves, or start with suggestions from your own documents. You do not need to find or download a ready-made glossary to use Forma.

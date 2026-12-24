@@ -242,8 +242,16 @@ def segment_context(document: OfficeDocument, segment: Segment) -> str:
     return json.dumps({"context": segment.context, "full_context_sha256": _digest(full)}, ensure_ascii=False, sort_keys=True)
 
 
-def scoped_segment_context(document: OfficeDocument, segment: Segment) -> str:
+def uniform_document(document: OfficeDocument) -> bool:
+    return document.path.suffix.lower() in {".docx", ".xlsx"}
+
+
+def scoped_segment_context(document: OfficeDocument, segment: Segment, *, uniform=False) -> str:
     """Version-two identity binds every authoritative document/section input."""
+    if uniform and uniform_document(document):
+        # Same marked-up text AND structural role. No first file's surrounding
+        # prose may influence a project-wide translation of that pair.
+        return json.dumps({"uniform_repeats": 1, "extraction_profile": document.extraction_profile})
     from forma.memory.readable_context import readable_context
     from forma.memory.scope import Scope, presentation_scope, word_scope
 

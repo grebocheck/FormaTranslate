@@ -9,6 +9,7 @@ import tempfile
 import time
 from collections import defaultdict
 from difflib import SequenceMatcher
+from itertools import zip_longest
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -116,7 +117,41 @@ def _fingerprint(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _content_nodes(tree, tags):
+    root = tree.getroot()
+    if root.tag != f"{{{S}}}worksheet":
+        for node in tree.iter():
+            if node.tag in tags:
+                yield tree.getpath(node), node
+        return
+
+    # getpath(cell) counts preceding siblings of the row for every cell.
+    # Build unambiguous paths in one pass, retaining only the current ancestry.
+    path, positions = [], [defaultdict(int)]
+    for event, node in etree.iterwalk(root, events=("start", "end")):
+        if event == "end":
+            positions.pop()
+            path.pop()
+            continue
+        # XPath uses wildcard positions in the default namespace and same-tag
+        # positions for prefixed elements. Keep prefixed run styles out of the latter.
+        siblings = positions[-1]
+        siblings[None] += 1
+        key = node.tag if node.prefix else None
+        if key is not None:
+            siblings[key] += 1
+        path.append((node.tag, siblings[key]))
+        positions.append(defaultdict(int))
+        if node.tag in tags:
+            yield tuple(path), node
+
+
 def _shape(document: OfficeDocument, part: str, *, shared_cells=frozenset()) -> list[tuple]:
+    """Comparable signatures for the DOCX reference importer."""
+    return [signature for signature, _ in _shape_nodes(document, part, shared_cells)]
+
+
+def _shape_nodes(document: OfficeDocument, part: str, shared_cells):
     """Text/control topology, ignoring run styles and current translated text."""
     content_tags = {
         **dict.fromkeys(
@@ -164,10 +199,7 @@ def _shape(document: OfficeDocument, part: str, *, shared_cells=frozenset()) -> 
             [f"{{{P}}}{tag}" for tag in ("sp", "grpSp", "graphicFrame", "cNvPr", "ph")]
             + [f"{{{A}}}{tag}" for tag in ("tbl", "tr", "tc", "fld")], "presentation",
         ))
-    result = []
-    for node in tree.iter():
-        if node.tag not in content_tags:
-            continue
+    for path, node in _content_nodes(tree, content_tags):
         attributes = ()
         reference = ""
         if node.tag == f"{{{S}}}c":
@@ -194,11 +226,26 @@ def _shape(document: OfficeDocument, part: str, *, shared_cells=frozenset()) -> 
             attributes = tuple(sorted(node.attrib.items()))
         elif presentation and node.tag not in {f"{{{A}}}p", f"{{{A}}}r", f"{{{A}}}t"}:
             attributes = tuple(sorted(node.attrib.items()))
-        result.append((tree.getpath(node), node.tag, attributes, reference))
-    return result
+        yield (path, node.tag, attributes, reference), node
 
 
-def _locate_target(original: OfficeDocument, current: OfficeDocument, target: Target) -> Target:
+def _same_shape(original, current, part, shared_cells, sheet_nodes):
+    if part not in current.parts:
+        return False
+    before = _shape_nodes(original, part, shared_cells)
+    after = _shape_nodes(current, part, shared_cells)
+    for left, right in zip_longest(before, after):
+        if left is None or right is None or left[0] != right[0]:
+            return False
+        if left[1] in sheet_nodes:
+            sheet_nodes[left[1]] = right[1]
+    return True
+
+
+def _locate_target(
+    original: OfficeDocument, current: OfficeDocument, target: Target,
+    sheet_nodes=None, shared_items=(),
+) -> Target:
     if target.chart_key:
         group = current.chart_labels.groups.get(target.chart_key) if current.chart_labels else None
         if group is None:
@@ -206,25 +253,20 @@ def _locate_target(original: OfficeDocument, current: OfficeDocument, target: Ta
         part, node = group.nodes[0]
         return Target(part, [node], chart_key=target.chart_key)
     if original.extraction_profile in XLSX_CELL_PROFILES and target.cell is not None:
-        worksheet = original._tree(target.worksheet_part)
-        current_worksheet = current._tree(target.worksheet_part)
-        namespaces = {key: value for key, value in worksheet.getroot().nsmap.items() if key}
-        cells = current_worksheet.xpath(worksheet.getpath(target.cell), namespaces=namespaces)
-        if (len(cells) != 1 or cells[0].tag != target.cell.tag
-                or cells[0].get("r") != target.cell.get("r") or cells[0].get("t") != target.cell.get("t")):
+        # The paired traversal already verified each cell's position, type and
+        # address. Reuse the matched nodes even when more than one cell uses a string.
+        cell = sheet_nodes.get(target.cell) if sheet_nodes is not None else None
+        if cell is None:
             raise FormaError("Структура перекладеного документа змінилася; зіставлення редактури небезпечне.")
-        cell = cells[0]
         if target.original_shared_index is not None:
-            items = list(current._tree(target.part).iter(f"{{{S}}}si"))
-            values = ["".join(node.text or "" for node in current._spreadsheet_text_nodes(item)) for item in items]
-            index = current._shared_index(cell, values)
+            # _shared_index validates the index against the collection length.
+            index = current._shared_index(cell, shared_items)
             original_item = next(target.nodes[0].iterancestors(f"{{{S}}}si"))
-            item = items[index]
+            item = shared_items[index]
 
             def topology(node):
-                tree = node.getroottree()
-                prefix = tree.getpath(node)
-                return [(tree.getpath(child).removeprefix(prefix), child.tag)
+                tree = etree.ElementTree(node)
+                return [(tree.getpath(child), child.tag)
                         for child in node.iter() if child.tag in {f"{{{S}}}r", f"{{{S}}}t"}]
 
             if topology(original_item) != topology(item):
@@ -234,6 +276,11 @@ def _locate_target(original: OfficeDocument, current: OfficeDocument, target: Ta
     tree, current_tree = original._tree(target.part), current._tree(target.part)
 
     def locate(node):
+        if target.cell is not None:
+            matched = sheet_nodes.get(node)
+            if matched is None:
+                raise FormaError("Структура перекладеного документа змінилася; зіставлення редактури небезпечне.")
+            return matched
         # Excel may declare DrawingML prefixes only on a chart's rich text.
         namespaces = {key: value for key, value in node.nsmap.items() if key}
         matches = current_tree.xpath(tree.getpath(node), namespaces=namespaces)
@@ -356,7 +403,7 @@ def _export(source, output, report, edits, folder, expected_report_fingerprint, 
         raise FormaError("Не вдалося прочитати звіт Forma.") from None
     previous, options = parse_report_data(metadata, report)
     saved_options = metadata["options"]
-    for key in ("domain", "review", "auto_glossary", "glossary", "instructions", "memory_project_id"):
+    for key in ("domain", "review", "auto_glossary", "glossary", "instructions", "memory_project_id", "uniform_repeats"):
         value = saved_options.get(key)
         if type(value) is type(getattr(options, key)) and (
             key != "glossary"
@@ -419,23 +466,31 @@ def _export(source, output, report, edits, folder, expected_report_fingerprint, 
                 part, "comments"
             ):
                 raise FormaError("Змінилися посилання на примітки книги; редактуру не застосовано.")
-    shared_cells = frozenset(
-        (target.worksheet_part, target.cell.get("r")) for target in original.targets.values()
-        if original.extraction_profile in XLSX_CELL_PROFILES and target.cell is not None and target.original_shared_index is not None
-    )
+    sheet_nodes, shared_cells, shared_items = {}, set(), []
+    if original.extraction_profile in XLSX_CELL_PROFILES:
+        for target in original.targets.values():
+            if target.cell is None:
+                continue
+            parts.add(target.worksheet_part)
+            sheet_nodes[target.cell] = None
+            if target.original_shared_index is None:
+                sheet_nodes.update(dict.fromkeys(target.nodes))
+                sheet_nodes.update(dict.fromkeys(target.markers))
+            else:
+                shared_cells.add((target.worksheet_part, target.cell.get("r")))
     shared_part = "xl/sharedStrings.xml"
     for part in parts:
         if part == shared_part and original.extraction_profile in XLSX_CELL_PROFILES:
             # Per-use output appends rich-text clones. Original SI entries,
             # including values used by formula caches, must stay untouched.
             before = list(original._tree(part).iter(f"{{{S}}}si"))
-            after = list(current._tree(part).iter(f"{{{S}}}si")) if part in current.parts else []
-            same = len(after) >= len(before) and all(
+            shared_items = list(current._tree(part).iter(f"{{{S}}}si")) if part in current.parts else []
+            same = len(shared_items) >= len(before) and all(
                 etree.tostring(left, method="c14n") == etree.tostring(right, method="c14n")
-                for left, right in zip(before, after, strict=False)
+                for left, right in zip(before, shared_items, strict=False)
             )
         else:
-            same = part in current.parts and _shape(original, part, shared_cells=shared_cells) == _shape(current, part, shared_cells=shared_cells)
+            same = _same_shape(original, current, part, shared_cells, sheet_nodes)
         if not same:
             raise FormaError(
                 "Структура перекладеного документа змінилася; збережіть редактуру в редакторі Office."
@@ -443,7 +498,7 @@ def _export(source, output, report, edits, folder, expected_report_fingerprint, 
     segments, targets, translations = [], {}, {}
     for old in previous.segments:
         segment = by_source[(old.location, old.source)][0]
-        target = _locate_target(original, current, original.targets[segment.id])
+        target = _locate_target(original, current, original.targets[segment.id], sheet_nodes, shared_items)
         present = _target_markup(current, target)
         if old.id in edits and parse_translation(old.source, present) != parse_translation(
             old.source, previous.translations[old.id]

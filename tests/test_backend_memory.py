@@ -105,10 +105,14 @@ def test_memory_project_selection_and_shared_glossary_survive_restart(memory_bac
     assert backend._memory.get_project(selected["id"]).glossary == {"насос": "pump"}
     assert load_preferences()["memory_project_id"] == selected["id"]
     assert "насос" not in json.dumps(load_preferences(), ensure_ascii=False)
+    backend.setUniformRepeats(True)
+    assert backend.uniformRepeats
     restarted = Backend()
     assert restarted.memoryProject["id"] == selected["id"]
+    assert not restarted.uniformRepeats
     assert restarted._glossary == {"насос": "pump"}
     assert backend.selectMemoryProject("")
+    assert not backend.uniformRepeats
     assert backend._glossary == {"термін": "term"}
 
 
@@ -118,6 +122,7 @@ def test_project_delete_runs_off_thread_and_resets_only_selected_memory(qapp, me
     standalone.write_text("source,target\nтермін,term\n", encoding="utf-8")
     backend.loadGlossary(str(standalone))
     backend.createMemoryProject("Delete this project", "uk", "en")
+    backend.setUniformRepeats(True)
     selected = backend.memoryProject["id"]
     other = backend._memory.create_project("Keep this project", "uk", "en")
     backend.prepareMemoryReference()
@@ -154,6 +159,7 @@ def test_project_delete_runs_off_thread_and_resets_only_selected_memory(qapp, me
         release.set()
         settle(qapp, backend)
     assert not backend.memoryProject and not backend._settings.memory_project_id
+    assert not backend.uniformRepeats
     assert load_preferences()["memory_project_id"] == ""
     assert backend._glossary == {"термін": "term"}
     assert not any(backend.memoryReference.values())
@@ -223,6 +229,7 @@ def test_memory_start_captures_selected_project_without_mutating_auto_glossary(
     assert len(captured) == 1
     assert captured[0].memory_project_id == backend.memoryProject["id"]
     assert captured[0].auto_glossary
+    assert not captured[0].uniform_repeats
     backend.start("auto", "en", "Загальна тематика", True, True)
     assert len(captured) == 1
     assert "Мови перекладу" in backend.message

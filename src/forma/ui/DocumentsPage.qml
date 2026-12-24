@@ -11,6 +11,9 @@ ColumnLayout {
     property alias review: review
     property alias autoGlossary: autoGlossary
     readonly property var document: backend.selectedDocument
+    readonly property var modelPlan: backend.documentModelPlan
+    readonly property bool reviewPlanned: !modelPlan.directPdf && !!modelPlan.reviewModel
+        && (modelPlan.recorded || backend.translating || review.checked)
     readonly property bool hasDocument: !!document.id
     readonly property bool readingDocuments: !backend.translating && backend.loadingDocumentCount > 0
     readonly property bool isPdf: document.format === "PDF"
@@ -112,6 +115,39 @@ ColumnLayout {
 
             }
             RowLayout {
+                objectName: "documentModelSummary"
+                visible: !!page.modelPlan.model
+                Layout.fillWidth: true; spacing: 12
+                PageControls.Caption {
+                    id: draftLabel; objectName: "documentTranslationModel"
+                    text: qsTr("Переклад") + " · " + (page.modelPlan.model || "")
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideMiddle
+                    HoverHandler { id: draftHover }
+                    ToolTip.visible: draftHover.hovered && truncated
+                    ToolTip.text: draftLabel.text
+                }
+                PageControls.Caption {
+                    id: editorLabel; objectName: "documentReviewModel"
+                    text: page.modelPlan.directPdf ? qsTr("Прямий PDF без редактури")
+                        : qsTr("Редактура") + " · " + (page.reviewPlanned ? page.modelPlan.reviewModel
+                            : page.modelPlan.reviewModel == null ? "—" : qsTr("Вимкнено"))
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideMiddle
+                    HoverHandler { id: editorHover }
+                    ToolTip.visible: editorHover.hovered && truncated
+                    ToolTip.text: editorLabel.text
+                }
+                PageControls.Caption {
+                    objectName: "documentReviewRequests"
+                    visible: page.reviewPlanned && !page.modelPlan.recorded
+                    text: page.modelPlan.mixedPdf ? qsTr("Крім прямого PDF") : qsTr("Додаткові API-запити")
+                }
+                PageControls.Caption {
+                    objectName: "documentRecordedModels"
+                    visible: page.modelPlan.recorded
+                    text: qsTr("З історії перекладів")
+                }
+            }
+            RowLayout {
                 visible: shell.needsSourceLanguage || shell.sameLanguage
                 Layout.fillWidth: true
                 PageControls.Caption {
@@ -140,12 +176,12 @@ ColumnLayout {
             }
 
             RowLayout {
-                visible: !!shell.connectionError || !!shell.connectionProgress || backend.translating || !review.checked
+                visible: !!shell.connectionError || !!shell.connectionProgress || backend.translating
                 Layout.fillWidth: true; spacing: 8
                 PageControls.Caption {
                     objectName: "documentConnectionHint"
                     color: shell.connectionError ? Theme.warning : Theme.muted
-                    text: shell.connectionProgress || shell.connectionError || (backend.translating ? qsTr("Нові файли перекладатимуться з поточними параметрами цього запуску.") : qsTr("Редакторську перевірку вимкнено."))
+                    text: shell.connectionProgress || shell.connectionError || qsTr("Нові файли перекладатимуться з поточними параметрами цього запуску.")
                     Layout.fillWidth: true; wrapMode: Text.WordWrap; font.pixelSize: 12
                 }
                 PageControls.Action {
@@ -371,16 +407,34 @@ ColumnLayout {
                     PageControls.Divider { Layout.topMargin: 4; Layout.bottomMargin: 4 }
                     PageControls.Caption { text: qsTr("Тематика") }
                     PageControls.Select { id: domain; Accessible.name: qsTr("Тематика"); objectName: "documentDomainSelector"; model: shell.domainValues; optionLabels: shell.domainLabels; Layout.fillWidth: true; enabled: !backend.busy; onActivated: page.saveWorkspaceOptions() }
-                    PageControls.Toggle { id: review; objectName: "reviewEnabled"; text: qsTr("Редакторська перевірка"); checked: true; enabled: !backend.busy; onToggled: page.saveWorkspaceOptions() }
-                    PageControls.Toggle { id: autoGlossary; objectName: "autoGlossaryEnabled"; text: qsTr("Автоматично добирати терміни для документа"); checked: true; enabled: !backend.busy && !backend.memoryProject.id; onToggled: page.saveWorkspaceOptions() }
-                    PageControls.Caption { text: backend.memoryProject.id ? qsTr("У проєкті діє ваш спільний список термінів. Порожній список також дозволений.") : qsTr("Автоматичний добір виконує додатковий API-запит під час перекладу. Ваші власні терміни мають пріоритет."); Layout.fillWidth: true; wrapMode: Text.WordWrap; font.pixelSize: 11 }
+                    PageControls.Toggle { id: review; objectName: "reviewEnabled"; text: qsTr("Редакторська перевірка"); checked: true; enabled: !backend.busy; Accessible.description: reviewRequestsHint.text; onToggled: page.saveWorkspaceOptions() }
+                    PageControls.Caption {
+                        id: reviewRequestsHint; objectName: "reviewRequestsHint"
+                        text: qsTr("Редактура нових перекладів потребує додаткових API-запитів. Готові збіги з пам’яті можна використати без запитів.")
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap; font.pixelSize: 11
+                    }
+                    PageControls.Toggle { id: autoGlossary; objectName: "autoGlossaryEnabled"; text: qsTr("Автоматично добирати терміни для документа"); checked: true; visible: !page.memoryProjectId; enabled: !backend.busy && visible; Accessible.description: memoryOptionsHint.text; onToggled: page.saveWorkspaceOptions() }
+                    PageControls.Toggle {
+                        objectName: "uniformRepeatsEnabled"; text: qsTr("Спільні повтори")
+                        visible: !!page.memoryProjectId; enabled: !backend.busy && !shell.reviewLocked
+                        Accessible.description: memoryOptionsHint.text
+                        checked: backend.uniformRepeats
+                        onToggled: backend.setUniformRepeats(checked)
+                    }
+                    PageControls.Caption {
+                        id: memoryOptionsHint
+                        text: page.memoryProjectId
+                            ? qsTr("Для однотипних документів Word і Excel. Однаковий текст із тією самою роллю перекладаємо один раз на проєкт без сусіднього контексту. Якщо редактуру ввімкнено, її теж виконуємо один раз.")
+                            : qsTr("Автоматичний добір виконує додатковий API-запит під час перекладу. Ваші власні терміни мають пріоритет.")
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap; font.pixelSize: 11
+                    }
                     PageControls.Action {
                         text: qsTr("Власні інструкції") + (backend.translationInstructions.trim().length ? " •" : "")
                         objectName: "documentInstructionsButton"; iconName: "edit"; subtle: true; leftAligned: true; leftPadding: 0
                         Layout.fillWidth: true; enabled: !backend.busy
                         onClicked: { translationOptions.close(); shell.showInstructionsDialog() }
                     }
-                    PageControls.Caption { text: qsTr("PDF потребує візуальної перевірки. Редакторський прохід доступний для інших підтримуваних документів."); visible: shell.hasPdf; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    PageControls.Caption { text: qsTr("Для PDF редактура доступна після OCR. Після прямого перекладу PDF перевірте верстку вручну."); visible: shell.hasPdf; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 }
             }
         }
